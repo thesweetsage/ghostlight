@@ -1,0 +1,64 @@
+# ghostlight.
+
+Diana's private roleplay ledger: muses, partners, their characters, relationships, plots and threads, all linked to each other. Styled after the hearthandhaunt tumblr theme.
+
+Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is switched on (below).
+
+## What's in it
+
+- **i. dashboard**: replies you owe, threads waiting on partners, partners, muses and wanted plots.
+- **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
+- **iii. partners**: handle, platform, stage, whose turn it is, preferences, OOC notes, their characters and your threads with them.
+- **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
+- **iv. plots**: the idea, genre and tropes, and who you're writing it with.
+- **v. threads**: partner, pairing, plot, stage (getting to know → plotting → character creation → starter → active → on hiatus → finished), whose turn, a running "so far" summary and a reply log.
+- **vi. settings**: Google Drive sync and backups.
+
+Spotify and YouTube links play on the page. Mood board pictures are uploaded from your device.
+
+## Where your data lives
+
+Nothing you write is stored in this repository. Ghostlight saves in your browser as you go, and Drive sync copies it into a hidden app folder in your Google Drive so every device stays in step (the newest copy wins). Only the site's code is on GitHub.
+
+## Switching on GitHub Pages (once)
+
+1. In this repo on GitHub, open **Settings › Pages**.
+2. Under **Build and deployment**, set **Source** to **Deploy from a branch**, branch **main**, folder **/ (root)**, and save.
+3. After a minute or two the site is at https://thesweetsage.github.io/ghostlight/.
+
+To install it like an app: open the site in Chrome on your phone or tablet and choose **Add to Home screen** / **Install app**.
+
+## Setting up Google Drive sync (once, about 10 minutes)
+
+Google needs a free "client ID" before a website can save to your Drive.
+
+1. Go to https://console.cloud.google.com/ and create a new project called **Ghostlight**.
+2. Open **APIs & Services › Library**, search for **Google Drive API** and click **Enable**.
+3. Open **Google Auth Platform** (also shown as **OAuth consent screen**) and click **Get started**:
+   - App name: `Ghostlight`, user support email: your Gmail.
+   - Audience: **External**.
+   - Contact email: your Gmail. Agree and create.
+4. Still in Google Auth Platform, open **Audience** and, under **Test users**, add your own Gmail address.
+5. Open **Clients › Create client**:
+   - Application type: **Web application**, name: `Ghostlight`.
+   - Under **Authorized JavaScript origins**, add `https://thesweetsage.github.io`.
+   - Click **Create** and copy the **Client ID** (it ends in `.apps.googleusercontent.com`).
+6. Open Ghostlight, go to **vi. settings**, paste the client ID and click **connect google drive**. Pick your account and allow access to Ghostlight's own app folder.
+
+Do step 6 on each device. Google may show an "unverified app" notice because the app is only for you; click **Continue**.
+
+Sign-ins last about an hour. After that, the sidebar says "tap to reconnect drive", and your next click reconnects it.
+
+## Backups
+
+**vi. settings › download backup** saves everything you've written as one `.json` file. **load a backup** brings one back. Pictures aren't in that file; they stay in the browser and in Drive.
+
+## Files
+
+- `index.html`: the page shell and sidebar.
+- `css/style.css`: the look (colours `#121212`, `#ccc`, `#791613`; fonts Nightingale, Great Vibes, Roboto Condensed, Lobster, Carlito).
+- `js/app.js`: pages, editor and actions.
+- `js/store.js`: saving in the browser (IndexedDB), including pictures.
+- `js/sync.js`: Google Drive sync.
+- `js/seed.js`: the starting data (Evelyn, Pip, the plots wanted, the partners).
+- `fonts/nightingale.ttf`: Nightingale by Francis Studio, free for personal use.

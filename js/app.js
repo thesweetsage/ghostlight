@@ -1,0 +1,723 @@
+import * as store from './store.js';
+import * as sync from './sync.js';
+import { seed } from './seed.js';
+
+// ---------- constants ----------
+const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
+const THREAD_STAGES = ['getting to know', 'plotting', 'character creation', 'starter', 'active', 'on hiatus', 'finished'];
+const PLOT_STATUS = ['wanted', 'in progress', 'finished', 'shelved'];
+const TURNS = { me: 'i owe a reply', them: 'waiting on them', ooc: 'chatting ooc', '': 'turn not set' };
+const TURN_OPTS = Object.entries(TURNS).map(([v, l]) => ({ v, l }));
+const PREFIX = { muses: 'muse', partners: 'partner', characters: 'char', relationships: 'rel', plots: 'plot', threads: 'thread' };
+const ROUTE = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
+const NOUN = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const paras = t => String(t || '').trim().split(/\n\s*\n/).filter(Boolean).map(p => `<p>${esc(p).replace(/\n/g, '<br>')}</p>`).join('');
+const href = (kind, id) => `#/${ROUTE[kind]}/${encodeURIComponent(id)}`;
+const link = (kind, id, text) => id && store.get(kind, id) ? `<a href="${href(kind, id)}">${esc(text)}</a>` : `<span class="muted">${esc(text)}</span>`;
+const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function ago(s) {
+  if (!s) return '';
+  const [y, m, d] = s.split('-').map(Number);
+  const n = Math.round((new Date(new Date().toDateString()) - new Date(y, m - 1, d)) / 864e5);
+  return n <= 0 ? 'today' : n === 1 ? 'yesterday' : `${n} days ago`;
+}
+const pic = (id, cls, label) => id
+  ? `<img class="${cls}" data-img="${esc(id)}" alt="${esc(label)}" referrerpolicy="no-referrer">`
+  : `<div class="noimg ${cls}">${esc(label)}</div>`;
+const turnChip = t => `<span class="chip ${t === 'me' ? '' : t ? 'ghost' : 'none'}">${esc(TURNS[t || ''])}</span>`;
+const sec = (title, sub, body, id = '') => `<section${id ? ` id="${id}"` : ''}><h2 class="t">${esc(title)}</h2>${sub ? `<div class="sub">${esc(sub)}</div>` : '<div class="sub">&nbsp;</div>'}${body}</section>`;
+const add = (label, attrs) => `<button class="add" type="button" ${attrs}>${esc(label)}</button>`;
+const editBtn = (kind, id, label = 'edit', only = '') => `<button class="btn" type="button" data-edit="${kind}" data-id="${esc(id)}"${only ? ` data-only="${only}"` : ''}>${esc(label)}</button>`;
+const newBtn = (kind, label, preset) => add(label, `data-new="${kind}"${preset ? ` data-preset='${esc(JSON.stringify(preset))}'` : ''}`);
+
+function toast(msg) {
+  const t = document.createElement('div');
+  t.className = 'toast'; t.textContent = msg; t.setAttribute('role', 'status');
+  document.body.appendChild(t);
+  setTimeout(() => t.remove(), 2600);
+}
+
+// names and joins
+const relName = r => {
+  if (!r) return '';
+  const m = store.get('muses', r.museId), c = store.get('characters', r.characterId);
+  return `${m ? m.name.split(' ')[0] : '?'} × ${c ? c.name.split(' ')[0] : '?'}`;
+};
+const charsOf = pid => store.all('characters').filter(c => c.partnerId === pid);
+const threadsOf = pid => store.all('threads').filter(t => t.partnerId === pid);
+const relsOfMuse = mid => store.all('relationships').filter(r => r.museId === mid);
+const relsOfChar = cid => store.all('relationships').filter(r => r.characterId === cid);
+const threadsOfRel = rid => store.all('threads').filter(t => t.relationshipId === rid);
+const partnersOfPlot = p => {
+  const ids = new Set(p.partnerIds || []);
+  store.all('threads').forEach(t => { if (t.plotId === p.id && t.partnerId) ids.add(t.partnerId); });
+  store.all('relationships').forEach(r => { if (r.plotId === p.id) { const c = store.get('characters', r.characterId); if (c?.partnerId) ids.add(c.partnerId); } });
+  return [...ids].map(id => store.get('partners', id)).filter(Boolean);
+};
+
+// links that play inside the page
+function embed(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname.endsWith('spotify.com')) {
+      const m = u.pathname.match(/(track|album|playlist|episode|show|artist)\/([A-Za-z0-9]+)/);
+      if (m) return { src: `https://open.spotify.com/embed/${m[1]}/${m[2]}`, h: m[1] === 'track' ? 152 : 352 };
+    }
+    if (u.hostname.includes('youtube.com') || u.hostname === 'youtu.be') {
+      const list = u.searchParams.get('list');
+      const v = u.hostname === 'youtu.be' ? u.pathname.slice(1) : u.searchParams.get('v');
+      if (v) return { src: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}${list ? `?list=${encodeURIComponent(list)}` : ''}`, h: 315 };
+      if (list) return { src: `https://www.youtube-nocookie.com/embed/videoseries?list=${encodeURIComponent(list)}`, h: 315 };
+    }
+  } catch {}
+  return null;
+}
+function playlists(list) {
+  if (!list?.length) return '';
+  return list.map(p => {
+    const e = embed(p.url);
+    const title = p.title ? `<h3 class="t" style="margin-bottom:8px">${esc(p.title)}</h3>` : '';
+    if (e) return `${title}<iframe class="embed" src="${esc(e.src)}" height="${e.h}" loading="lazy" allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" title="${esc(p.title || 'playlist')}"></iframe>`;
+    return `${title}<p><a class="keep" href="${esc(safeUrl(p.url))}" target="_blank" rel="noopener">${esc(p.url)}</a></p>`;
+  }).join('');
+}
+const safeUrl = u => /^https?:\/\//i.test(u || '') ? u : '#';
+
+function moodboard(kind, item) {
+  const imgs = (item.moodboard || []).map((id, i) => `<figure>${pic(id, '', 'mood board image')}<button class="x" type="button" aria-label="Remove image" data-act="unmood" data-kind="${kind}" data-id="${esc(item.id)}" data-i="${i}">×</button></figure>`).join('');
+  return `<div class="mood">${imgs}<button class="add" type="button" data-act="mood" data-kind="${kind}" data-id="${esc(item.id)}">+ upload images</button></div>`;
+}
+
+function hcs(kind, item) {
+  const list = (item.hcs || []).filter(h => h.text);
+  return (list.length ? list.map(h => `<div class="hc">${paras(h.text)}</div>`).join('') : '<p class="empty">no HCs yet.</p>')
+    + `<button class="add" type="button" data-edit="${kind}" data-id="${esc(item.id)}" data-only="hcs">${list.length ? 'edit HCs' : '+ add an HC'}</button>`;
+}
+
+// ---------- the editor ----------
+const SCHEMA = {
+  muses: [
+    { key: 'name', label: 'name', req: 1 },
+    { key: 'title', label: 'page title (e.g. the ghost hunter)', half: 1 },
+    { key: 'subtitle', label: 'subtitle bar (e.g. the believer)', half: 1 },
+    { key: 'portrait', label: 'portrait', type: 'image' },
+    { key: 'summary', label: 'short summary (shown on the muses list)', type: 'area' },
+    { key: 'stats', label: 'stats', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a stat' },
+    { key: 'personality', label: 'personality', type: 'area', big: 1 },
+    { key: 'bioSubtitle', label: 'biography subtitle', half: 1 },
+    { key: 'versesSubtitle', label: 'verses subtitle', half: 1 },
+    { key: 'bio', label: 'biography', type: 'area', big: 1 },
+    { key: 'verses', label: 'verses & aus', type: 'rows', cols: [{ key: 'name', label: 'verse name' }, { key: 'text', label: 'description', type: 'area' }], addLabel: '+ add a verse' },
+    { key: 'hcs', label: 'HCs', type: 'rows', cols: [{ key: 'text', label: 'HC', type: 'area' }], addLabel: '+ add an HC' },
+    { key: 'playlists', label: 'playlists', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'url', label: 'spotify or youtube link', type: 'url' }], addLabel: '+ add a playlist' },
+    { key: 'samples', label: 'writing samples', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'link', label: 'document link (optional)', type: 'url' }, { key: 'text', label: 'sample text (optional)', type: 'area' }], addLabel: '+ add a sample' }
+  ],
+  partners: [
+    { key: 'name', label: 'name', req: 1 },
+    { key: 'handle', label: 'handle', half: 1 },
+    { key: 'platform', label: 'platform', half: 1, list: ['Discord', 'Tumblr', 'Tumblr IMs', 'Discord & Tumblr'] },
+    { key: 'stage', label: 'stage', type: 'select', options: PARTNER_STAGES, half: 1 },
+    { key: 'turn', label: 'whose turn (ooc)', type: 'select', options: TURN_OPTS, half: 1 },
+    { key: 'last', label: 'last reply', type: 'date', half: 1 },
+    { key: 'flag', label: "unsure it's a good fit", type: 'check' },
+    { key: 'prefs', label: 'their preferences', type: 'area' },
+    { key: 'notes', label: "things we've discussed", type: 'area', big: 1 }
+  ],
+  characters: [
+    { key: 'name', label: 'name', req: 1 },
+    { key: 'partnerId', label: 'whose muse', type: 'select', options: () => opts('partners') },
+    { key: 'portrait', label: 'portrait', type: 'image' },
+    { key: 'description', label: 'who they are', type: 'area', big: 1 },
+    { key: 'notes', label: 'notes', type: 'area' }
+  ],
+  relationships: [
+    { key: 'museId', label: 'my muse', type: 'select', options: () => opts('muses'), half: 1 },
+    { key: 'characterId', label: 'their character', type: 'select', options: () => store.all('characters').map(c => ({ v: c.id, l: `${c.name}${store.get('partners', c.partnerId) ? ` (${store.get('partners', c.partnerId).name})` : ''}` })), half: 1 },
+    { key: 'au', label: 'au or verse (e.g. the neighbours au)', half: 1 },
+    { key: 'dynamic', label: 'dynamic (e.g. hunter × werewolf)', half: 1 },
+    { key: 'plotId', label: 'plot', type: 'select', options: () => opts('plots') },
+    { key: 'description', label: 'about them', type: 'area', big: 1 },
+    { key: 'hcs', label: 'their HCs', type: 'rows', cols: [{ key: 'text', label: 'HC', type: 'area' }], addLabel: '+ add an HC' },
+    { key: 'playlists', label: 'their playlists', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'url', label: 'spotify or youtube link', type: 'url' }], addLabel: '+ add a playlist' }
+  ],
+  plots: [
+    { key: 'name', label: 'name', req: 1 },
+    { key: 'tags', label: 'genre & tropes (comma separated)', type: 'tags' },
+    { key: 'status', label: 'status', type: 'select', options: PLOT_STATUS, half: 1 },
+    { key: 'partnerIds', label: 'plotting it with', type: 'multi', options: () => opts('partners') },
+    { key: 'text', label: 'the idea', type: 'area', big: 1 }
+  ],
+  threads: [
+    { key: 'name', label: 'thread name', req: 1 },
+    { key: 'partnerId', label: 'partner', type: 'select', options: () => opts('partners'), half: 1 },
+    { key: 'relationshipId', label: 'pairing', type: 'select', options: () => store.all('relationships').map(r => ({ v: r.id, l: relName(r) + (r.au ? ` · ${r.au}` : '') })), half: 1 },
+    { key: 'plotId', label: 'plot', type: 'select', options: () => opts('plots'), half: 1 },
+    { key: 'platform', label: 'platform', half: 1, list: ['Discord', 'Tumblr'] },
+    { key: 'stage', label: 'stage', type: 'select', options: THREAD_STAGES, half: 1 },
+    { key: 'turn', label: 'whose turn', type: 'select', options: TURN_OPTS, half: 1 },
+    { key: 'last', label: 'last reply', type: 'date', half: 1 },
+    { key: 'link', label: 'where the thread lives (link)', type: 'url', half: 1 },
+    { key: 'description', label: "what it's about", type: 'area' },
+    { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 },
+    { key: 'log', label: 'reply log', type: 'rows', cols: [{ key: 'date', label: 'date', type: 'date' }, { key: 'who', label: 'who', type: 'select', options: [{ v: 'me', l: 'me' }, { v: 'them', l: 'them' }] }, { key: 'link', label: 'link', type: 'url' }, { key: 'note', label: 'note' }], addLabel: '+ log a reply' }
+  ]
+};
+const opts = kind => store.all(kind).map(x => ({ v: x.id, l: x.name }));
+const normOpts = o => (typeof o === 'function' ? o() : o).map(x => typeof x === 'string' ? { v: x, l: x } : x);
+
+let editing = null; // { kind, item, pending: {key: File|null}, removed }
+
+function fieldHtml(f, item) {
+  const v = item[f.key];
+  const id = `f-${f.key}`;
+  const label = `<span>${esc(f.label)}</span>`;
+  switch (f.type) {
+    case 'area':
+      return `<label>${label}<textarea id="${id}" data-key="${f.key}"${f.big ? ' class="big"' : ''}>${esc(v)}</textarea></label>`;
+    case 'select': {
+      const o = normOpts(f.options);
+      const blank = f.key.endsWith('Id') ? '<option value="">none</option>' : '';
+      return `<label>${label}<select id="${id}" data-key="${f.key}">${blank}${o.map(x => `<option value="${esc(x.v)}"${x.v === (v ?? '') ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select></label>`;
+    }
+    case 'check':
+      return `<label class="check"><input type="checkbox" id="${id}" data-key="${f.key}"${v ? ' checked' : ''}>${label}</label>`;
+    case 'date':
+      return `<label>${label}<input type="date" id="${id}" data-key="${f.key}" value="${esc(v)}"></label>`;
+    case 'url':
+      return `<label>${label}<input type="url" id="${id}" data-key="${f.key}" value="${esc(v)}" placeholder="https://"></label>`;
+    case 'tags':
+      return `<label>${label}<input type="text" id="${id}" data-key="${f.key}" data-tags="1" value="${esc((v || []).join(', '))}"></label>`;
+    case 'multi': {
+      const sel = new Set(v || []);
+      const o = normOpts(f.options);
+      return `<div class="fl">${label}<div class="multi" data-multi="${f.key}">${o.length ? o.map(x => `<label><input type="checkbox" value="${esc(x.v)}"${sel.has(x.v) ? ' checked' : ''}> ${esc(x.l)}</label>`).join('') : '<span class="muted">add partners first</span>'}</div></div>`;
+    }
+    case 'image':
+      return `<div class="fl">${label}<div class="pic" data-pic="${f.key}">${pic(v, 'prev', 'no picture')}
+        <div style="display:flex;flex-direction:column;gap:8px;flex:1 1 220px">
+          <input type="file" accept="image/*" data-file="${f.key}" aria-label="Upload a picture">
+          <input type="url" data-picurl="${f.key}" placeholder="or paste an image link" value="${esc(/^https?:/.test(v || '') ? v : '')}">
+          <button type="button" class="add" data-act="clearpic" data-key="${f.key}">remove picture</button>
+        </div></div></div>`;
+    case 'rows': {
+      const rows = (v || []).map(r => rowHtml(f, r)).join('');
+      return `<div class="fl">${label}<div class="rows" data-rows="${f.key}">${rows}</div><button type="button" class="add" data-act="addrow" data-key="${f.key}">${esc(f.addLabel || '+ add')}</button></div>`;
+    }
+    default:
+      return `<label>${label}<input type="text" id="${id}" data-key="${f.key}" value="${esc(v)}"${f.req ? ' required' : ''}${f.list ? ` list="dl-${f.key}"` : ''}>${f.list ? `<datalist id="dl-${f.key}">${f.list.map(x => `<option value="${esc(x)}">`).join('')}</datalist>` : ''}</label>`;
+  }
+}
+
+function rowHtml(f, r = {}) {
+  const cells = f.cols.map(c => {
+    const v = r[c.key] ?? '';
+    const lab = `<span>${esc(c.label)}</span>`;
+    if (c.type === 'area') return `<label style="grid-column:1/-2">${lab}<textarea data-c="${c.key}">${esc(v)}</textarea></label>`;
+    if (c.type === 'select') return `<label>${lab}<select data-c="${c.key}">${normOpts(c.options).map(x => `<option value="${esc(x.v)}"${x.v === v ? ' selected' : ''}>${esc(x.l)}</option>`).join('')}</select></label>`;
+    const type = c.type === 'url' ? 'url' : c.type === 'date' ? 'date' : 'text';
+    return `<label>${lab}<input type="${type}" data-c="${c.key}" value="${esc(v)}"></label>`;
+  }).join('');
+  return `<div class="rw">${cells}<button type="button" class="x" data-act="rmrow" aria-label="Remove this row" style="grid-column:-2;grid-row:1">×</button></div>`;
+}
+
+function openEditor(kind, id, { only, preset } = {}) {
+  const existing = id ? store.get(kind, id) : null;
+  const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), ...(preset || {}) };
+  if (!existing && kind === 'threads' && !item.stage) item.stage = 'plotting';
+  if (!existing && kind === 'partners' && !item.stage) item.stage = 'getting to know';
+  if (!existing && kind === 'plots' && !item.status) item.status = 'wanted';
+  if (!existing && kind === 'muses' && !item.stats) item.stats = ['name', 'age', 'dob', 'nationality', 'species', 'gender', 'occupation', 'height', 'hair', 'eyes', 'faceclaim'].map(k => ({ k, v: '' }));
+  const fields = SCHEMA[kind].filter(f => !only || only.split(',').includes(f.key));
+  editing = { kind, item, isNew: !existing, pending: {}, fields, only };
+
+  let body = '', halves = [];
+  const flush = () => { if (halves.length) { body += `<div class="two">${halves.join('')}</div>`; halves = []; } };
+  fields.forEach(f => { if (f.half) halves.push(fieldHtml(f, item)); else { flush(); body += fieldHtml(f, item); } });
+  flush();
+
+  const title = only ? (only.includes(',') ? 'edit profile' : SCHEMA[kind].find(f => f.key === only)?.label || 'edit') : `${existing ? 'edit' : 'new'} ${NOUN[kind]}`;
+  const dlg = $('#ed');
+  dlg.innerHTML = `<form class="ed" id="edform" novalidate>
+    <h2 class="t">${esc(title)}${existing ? ` <span style="font-size:.7em">· ${esc(existing.name || relName(existing))}</span>` : ''}</h2>
+    ${body}
+    <div class="foot">
+      <div>${existing && !only ? '<button type="button" class="btn del" data-act="delete">delete</button>' : ''}</div>
+      <div><button type="button" class="btn" data-act="cancel">cancel</button><button type="submit" class="btn solid">save</button></div>
+    </div></form>`;
+  hydrate(dlg);
+  dlg.showModal();
+  dlg.querySelector('input,textarea,select')?.focus();
+}
+
+async function collect() {
+  const { kind, item, fields, pending } = editing;
+  const f = $('#edform');
+  for (const fd of fields) {
+    if (fd.type === 'rows') {
+      item[fd.key] = [...f.querySelectorAll(`[data-rows="${fd.key}"] > .rw`)].map(rw => {
+        const o = {};
+        rw.querySelectorAll('[data-c]').forEach(el => (o[el.dataset.c] = el.value.trim()));
+        return o;
+      }).filter(o => Object.values(o).some(Boolean));
+    } else if (fd.type === 'multi') {
+      item[fd.key] = [...f.querySelectorAll(`[data-multi="${fd.key}"] input:checked`)].map(i => i.value);
+    } else if (fd.type === 'image') {
+      const url = f.querySelector(`[data-picurl="${fd.key}"]`).value.trim();
+      if (pending[fd.key]) item[fd.key] = await store.addImage(pending[fd.key], 1200);
+      else if (url) item[fd.key] = url;
+      else if (editing.cleared?.[fd.key]) item[fd.key] = '';
+    } else {
+      const el = f.querySelector(`[data-key="${fd.key}"]`);
+      if (!el) continue;
+      if (fd.type === 'check') item[fd.key] = el.checked;
+      else if (fd.type === 'tags') item[fd.key] = el.value.split(',').map(s => s.trim()).filter(Boolean);
+      else item[fd.key] = fd.type === 'area' ? el.value.replace(/\s+$/, '') : el.value.trim();
+    }
+  }
+  return item;
+}
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'edform') return;
+  e.preventDefault();
+  const { kind, fields } = editing;
+  const req = fields.find(f => f.req);
+  if (req && !$('#edform').querySelector(`[data-key="${req.key}"]`).value.trim()) {
+    $('#edform').querySelector(`[data-key="${req.key}"]`).focus();
+    toast('give it a name first');
+    return;
+  }
+  if (kind === 'relationships' && !editing.only) {
+    const f = $('#edform');
+    if (!f.querySelector('[data-key="museId"]').value || !f.querySelector('[data-key="characterId"]').value) { toast('pick both characters'); return; }
+  }
+  const item = await collect();
+  const wasNew = editing.isNew;
+  await store.save(kind, item);
+  $('#ed').close();
+  editing = null;
+  if (wasNew) location.hash = href(kind, item.id);
+  toast('saved');
+});
+
+document.addEventListener('change', e => {
+  const k = e.target.dataset?.file;
+  if (!k || !editing) return;
+  const file = e.target.files[0];
+  if (!file) return;
+  editing.pending[k] = file;
+  const box = e.target.closest('[data-pic]');
+  const prev = box.querySelector('.prev');
+  const img = document.createElement('img');
+  img.className = 'prev'; img.alt = 'new picture'; img.src = URL.createObjectURL(file);
+  prev.replaceWith(img);
+  box.querySelector('[data-picurl]').value = '';
+});
+
+// ---------- views ----------
+function partnerRow(p) {
+  const n = threadsOf(p.id).length;
+  return `<a class="item" href="${href('partners', p.id)}">
+    <span class="nm">${esc(p.name)}</span>
+    <span class="meta">${esc([p.handle !== p.name ? p.handle : '', p.platform].filter(Boolean).join(' · '))}</span>
+    <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} thread${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
+    <span>${turnChip(p.turn)}</span></a>`;
+}
+function threadRow(t) {
+  const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId);
+  return `<a class="item" href="${href('threads', t.id)}">
+    <span class="nm">${esc(t.name)}</span>
+    <span class="meta">${esc([p?.name, r ? relName(r) : ''].filter(Boolean).join(' · '))}</span>
+    <span class="meta">${esc(t.stage || '')}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
+    <span>${turnChip(t.turn)}</span></a>`;
+}
+// A partner's own turn only counts when they have no threads yet.
+const turnItems = turn => [
+  ...store.all('threads').filter(t => t.turn === turn && t.stage !== 'finished').map(t => ({ t, row: threadRow(t), last: t.last })),
+  ...store.all('partners').filter(p => p.turn === turn && !threadsOf(p.id).length).map(p => ({ p, row: partnerRow(p), last: p.last }))
+].sort((a, b) => (a.last || '9').localeCompare(b.last || '9'));
+
+function vDashboard() {
+  const owe = turnItems('me'), wait = turnItems('them');
+  const plotting = store.all('partners').filter(p => p.stage === 'plotting').length;
+  const active = store.all('threads').filter(t => t.stage === 'active').length;
+  const tallies = [[owe.length, 'i owe a reply', '#/threads?turn=me'], [wait.length, 'waiting on them', '#/threads?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active threads', '#/threads?stage=active']];
+  const muses = store.all('muses');
+  const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
+  return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
+    <div class="grid4">${tallies.map(([n, l, h]) => `<a class="box tally" href="${h}"><b>${n}</b><span>${l}</span></a>`).join('')}</div></section>
+    ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
+    ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
+    ${sec('partners.', "who's writing with me.", `<div class="list">${store.all('partners').map(partnerRow).join('')}</div>`)}
+    <div class="row">
+      ${sec('muses.', 'mine, all mine.', `<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${muses.map(m => `<a class="pcard" href="${href('muses', m.id)}">${pic(m.portrait, '', m.name + "'s portrait")}<span class="t" style="font-size:19px">${esc(m.name)}.</span><span class="muted">${esc(m.title || '')}</span></a>`).join('')}</div>`)}
+      ${sec('plots wanted.', 'stories looking for a partner.', `<div class="list">${wanted.map(p => `<a class="item" style="grid-template-columns:minmax(0,1fr) auto" href="${href('plots', p.id)}"><span style="color:#fff">${esc(p.name)}</span><span class="meta" style="text-align:right">${esc((p.tags || [])[0] || '')}</span></a>`).join('') || '<p class="empty">none listed.</p>'}</div>`)}
+    </div>`;
+}
+
+function vMuses() {
+  const muses = store.all('muses');
+  return `<section><div class="head"><div class="grow"><h1 class="t">muses.</h1></div>${newBtn('muses', '+ new muse')}</div><div class="sub">every one of my ocs.</div>
+    <div class="grid2">${muses.map(m => `<a class="card" href="${href('muses', m.id)}" style="flex-direction:row;align-items:flex-start;gap:14px">
+      ${pic(m.portrait, '', m.name)}<div style="display:flex;flex-direction:column;gap:6px">
+      <span class="t" style="font-size:22px">${esc(m.name)}.</span><span class="lbl">${esc(m.title || '')}</span>
+      <span class="just" style="display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${esc(m.summary || '')}</span></div></a>`).join('')}</div>
+    ${muses.length ? '' : '<p class="empty">no muses yet.</p>'}</section>
+    <style>.card > img, .card > .noimg { flex: 0 0 110px; width: 110px; height: 140px; object-fit: cover; border: 5px solid var(--red); background: #1e1e1e; }</style>`;
+}
+
+function vMuse(id) {
+  const m = store.get('muses', id);
+  if (!m) return notFound();
+  const rels = relsOfMuse(id);
+  const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
+  const samples = m.samples || [];
+  return `<a class="back" href="#/muses">‹ all muses</a>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>${editBtn('muses', id, 'edit profile', 'name,title,subtitle,portrait,summary,stats,personality,bioSubtitle,versesSubtitle,bio,verses')}</div>
+    <div class="sub">${esc(m.subtitle || m.name)}</div>
+    <nav class="tabs" aria-label="On this page">${[['info', 'info.'], ['biography', 'biography.'], ['verses', 'verses.'], ['hcs', 'HCs.'], ['playlists', 'playlists.'], ['moodboard', 'mood board.'], ['writing', 'writing.'], ['relationships', 'relationships.']].map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${l}</a>`).join('')}</nav></section>
+    <section id="info" class="row">
+      <div class="stats">${pic(m.portrait, 'portrait', m.name + "'s portrait")}<ul>${(m.stats || []).filter(s => s.k || s.v).map(s => `<li><span class="chip">${esc(s.k)}:</span>${esc(s.v)}</li>`).join('')}</ul></div>
+      <div class="just">${paras(m.personality) || '<p class="empty">no personality written yet.</p>'}</div>
+    </section>
+    ${sec('biography', m.bioSubtitle || 'everyone has a story.', m.bio ? `<div class="cols just">${paras(m.bio)}</div>` : '<p class="empty">no biography yet.</p>', 'biography')}
+    ${sec('verses & aus.', m.versesSubtitle, (m.verses || []).length ? `<div class="grid2">${m.verses.map(v => `<div class="verse just"><span class="chip">${esc(v.name)}.</span> ${esc(v.text)}</div>`).join('')}</div>` : '<p class="empty">no verses yet.</p>', 'verses')}
+    <div class="row">
+      ${sec('HCs.', 'the little truths.', hcs('muses', m), 'hcs')}
+      ${sec('playlists.', 'the soundtrack.', (playlists(m.playlists) || '<p class="empty">paste a spotify or youtube link and it plays right here.</p>') + `<button class="add" type="button" data-edit="muses" data-id="${esc(id)}" data-only="playlists">${(m.playlists || []).length ? 'edit playlists' : '+ add a playlist'}</button>`, 'playlists')}
+    </div>
+    ${sec('mood board.', '', moodboard('muses', m), 'moodboard')}
+    ${sec('writing samples.', 'in their voice.', (samples.length ? samples.map(s => `<div class="verse">${s.title ? `<h3 class="t">${esc(s.title)}</h3>` : ''}${s.link ? `<p><a class="keep" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">open the document ›</a></p>` : ''}${s.text ? `<div class="keep just" style="text-transform:none">${paras(s.text)}</div>` : ''}</div>`).join('') : '<p class="empty">paste a sample here, or link the document it lives in.</p>') + `<button class="add" type="button" data-edit="muses" data-id="${esc(id)}" data-only="samples">${samples.length ? 'edit samples' : '+ add a sample'}</button>`, 'writing')}
+    ${sec('relationships.', 'pairings and aus.', (rels.length ? rels.map(r => { const c = store.get('characters', r.characterId); const p = c && store.get('partners', c.partnerId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(c?.portrait, '', c?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc([r.au, p ? p.name + "'s " + (c?.name || '') : ''].filter(Boolean).join(' · '))}</div></div></a>`; }).join('') : '<p class="empty">no pairings yet.</p>') + newBtn('relationships', '+ new relationship', { museId: id }), 'relationships')}
+    ${threads.length ? sec('threads.', 'where they are right now.', `<div class="list">${threads.map(threadRow).join('')}</div>`) : ''}
+    <div><button class="btn del" type="button" data-edit="muses" data-id="${esc(id)}">edit everything / delete</button></div>`;
+}
+
+function vPartners(q) {
+  const stage = q.get('stage') || '', turn = q.get('turn') || '';
+  let list = store.all('partners');
+  if (stage) list = list.filter(p => p.stage === stage);
+  if (turn) list = list.filter(p => p.turn === turn);
+  const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
+  return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me.</div>
+    <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}</nav>
+    <div class="list">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
+}
+
+function quick(kind, x) {
+  return `<button class="btn" type="button" data-act="replied" data-kind="${kind}" data-id="${esc(x.id)}">i replied</button>
+    <button class="btn" type="button" data-act="theyreplied" data-kind="${kind}" data-id="${esc(x.id)}">they replied</button>`;
+}
+
+function vPartner(id) {
+  const p = store.get('partners', id);
+  if (!p) return notFound();
+  const chars = charsOf(id), threads = threadsOf(id);
+  const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
+  return `<a class="back" href="#/partners">‹ all partners</a>
+    <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
+    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(p.turn)}${p.last ? `<span class="muted">last reply ${esc(ago(p.last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
+    <div class="row">
+      ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + newBtn('characters', '+ add a muse of theirs', { partnerId: id }))}
+      ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
+    </div>
+    ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
+    <div class="row">
+      ${sec('their preferences.', 'likes, limits, length.', (p.prefs ? `<div class="just">${paras(p.prefs)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="prefs">${p.prefs ? 'edit' : '+ add preferences'}</button>`)}
+      ${sec("things we've discussed.", 'ooc notes.', (p.notes ? `<div class="just">${paras(p.notes)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="notes">${p.notes ? 'edit' : '+ add a note'}</button>`)}
+    </div>`;
+}
+
+function vCharacter(id) {
+  const c = store.get('characters', id);
+  if (!c) return notFound();
+  const p = store.get('partners', c.partnerId);
+  const rels = relsOfChar(id);
+  const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
+  return `<a class="back" href="${p ? href('partners', p.id) : '#/partners'}">‹ ${p ? esc(p.name) : 'partners'}</a>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${editBtn('characters', id)}</div><div class="sub">${p ? esc(p.name) + "'s muse." : 'a partner\'s muse.'}</div>
+    <div class="row"><div class="stats" style="flex:0 1 auto">${pic(c.portrait, 'portrait', c.name)}</div>
+    <div class="just">${paras(c.description) || '<p class="empty">no description yet.</p>'}${c.notes ? `<h3 class="t" style="margin-top:14px">notes.</h3>${paras(c.notes)}` : ''}</div></div></section>
+    ${sec('paired with.', 'my muses opposite them.', rels.map(r => { const m = store.get('muses', r.museId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(m?.portrait, '', m?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc(r.au || '')}</div></div></a>`; }).join('') + newBtn('relationships', '+ pair with one of my muses', { characterId: id }))}
+    ${sec('threads.', 'where they are.', threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>')}`;
+}
+
+function vRelationship(id) {
+  const r = store.get('relationships', id);
+  if (!r) return notFound();
+  const m = store.get('muses', r.museId), c = store.get('characters', r.characterId);
+  const p = c && store.get('partners', c.partnerId);
+  const threads = threadsOfRel(id);
+  return `<a class="back" href="${m ? href('muses', m.id) + '/relationships' : '#/muses'}">‹ back to ${esc(m?.name.split(' ')[0] || 'muses')}</a>
+    <section class="pair">
+      <a href="${m ? href('muses', m.id) : '#/muses'}">${pic(m?.portrait, '', m?.name || 'my muse')}<span class="t" style="font-size:24px">${esc(m?.name.split(' ')[0] || '?')}.</span><span class="chip">my muse</span></a>
+      <div class="amp" aria-hidden="true">×</div>
+      <a href="${c ? href('characters', c.id) : '#/partners'}">${pic(c?.portrait, '', c?.name || 'their muse')}<span class="t" style="font-size:24px">${esc(c?.name.split(' ')[0] || '?')}.</span><span class="chip">${p ? esc(p.name) + "'s muse" : 'their muse'}</span></a>
+    </section>
+    <section><div class="head"><div class="grow"></div>${editBtn('relationships', id)}</div><div class="sub">${esc(r.au || 'their story.')}</div>
+    <div class="row"><div class="just" style="flex:2 1 380px">${paras(r.description) || '<p class="empty">no description yet.</p>'}</div>
+    <div class="facts">
+      <div><span class="chip">plot:</span> ${r.plotId ? link('plots', r.plotId, store.get('plots', r.plotId)?.name || '') : '<span class="muted">none</span>'}</div>
+      <div><span class="chip">with:</span> ${p ? link('partners', p.id, p.name) : '<span class="muted">nobody</span>'}</div>
+      <div><span class="chip">dynamic:</span> ${esc(r.dynamic || '')}</div>
+      <div><span class="chip">threads:</span> ${threads.map(t => link('threads', t.id, t.name)).join(', ') || '<span class="muted">none</span>'}</div>
+    </div></div></section>
+    ${sec('their playlist.', 'songs for the two of them.', (playlists(r.playlists) || '<p class="empty">a spotify or youtube player shows here once a link is added.</p>') + `<button class="add" type="button" data-edit="relationships" data-id="${esc(id)}" data-only="playlists">${(r.playlists || []).length ? 'edit playlists' : '+ add a playlist link'}</button>`)}
+    ${sec('their mood board.', '', moodboard('relationships', r))}
+    ${sec('their HCs.', 'just between them.', hcs('relationships', r))}
+    ${sec('threads.', 'where they are.', (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread for them', { relationshipId: id, partnerId: p?.id || '', plotId: r.plotId || '' }))}`;
+}
+
+function vPlots(q) {
+  const status = q.get('status') || '';
+  const list = store.all('plots').filter(p => !status || (p.status || 'wanted') === status);
+  return `<section><div class="head"><div class="grow"><h1 class="t">plots.</h1></div>${newBtn('plots', '+ new plot')}</div><div class="sub">the stories, and who's telling them with me.</div>
+    <nav class="tabs" aria-label="Filter plots" style="margin-bottom:16px"><a class="tab${!status ? ' on' : ''}" href="#/plots">all</a>${PLOT_STATUS.map(s => `<a class="tab${status === s ? ' on' : ''}" href="#/plots?status=${encodeURIComponent(s)}">${s}</a>`).join('')}</nav>
+    <div class="grid2">${list.map(p => { const ps = partnersOfPlot(p); return `<article class="card">
+      <a href="${href('plots', p.id)}"><h2 class="t">${esc(p.name)}</h2></a>
+      <div class="tags">${(p.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>
+      <div class="just" style="display:-webkit-box;-webkit-line-clamp:7;-webkit-box-orient:vertical;overflow:hidden">${esc(p.text || '')}</div>
+      <div style="border-top:1px solid var(--red);padding-top:10px;margin-top:auto"><span class="lbl">doing this with: </span>${ps.length ? ps.map(x => link('partners', x.id, x.name)).join(', ') : '<span class="muted">no one yet</span>'}</div>
+    </article>`; }).join('') || '<p class="empty">no plots here.</p>'}</div></section>`;
+}
+
+function vPlot(id) {
+  const p = store.get('plots', id);
+  if (!p) return notFound();
+  const ps = partnersOfPlot(p);
+  const threads = store.all('threads').filter(t => t.plotId === id);
+  const rels = store.all('relationships').filter(r => r.plotId === id);
+  return `<a class="back" href="#/plots">‹ all plots</a>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(p.name)}</h1></div>${editBtn('plots', id)}</div><div class="sub">${esc(p.status || 'wanted')}.</div>
+    <div class="tags" style="margin-bottom:14px">${(p.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>
+    <div class="just" style="max-width:760px">${paras(p.text)}</div></section>
+    <div class="row">
+      ${sec('doing this with.', 'partners.', ps.length ? `<div class="list">${ps.map(partnerRow).join('')}</div>` : '<p class="empty">no one yet.</p>')}
+      ${sec('pairings.', 'who lives in it.', rels.length ? rels.map(r => `<p>${link('relationships', r.id, relName(r) + (r.au ? ' · ' + r.au : ''))}</p>`).join('') : '<p class="empty">none yet.</p>')}
+    </div>
+    ${sec('threads.', 'where it is being written.', (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread with this plot', { plotId: id }))}`;
+}
+
+function vThreads(q) {
+  const stage = q.get('stage') || '', turn = q.get('turn') || '';
+  let list = store.all('threads');
+  if (stage) list = list.filter(t => t.stage === stage);
+  if (turn) list = list.filter(t => t.turn === turn);
+  const extra = turn ? store.all('partners').filter(p => p.turn === turn && !threadsOf(p.id).length) : [];
+  const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/threads${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
+  return `<section><div class="head"><div class="grow"><h1 class="t">threads.</h1></div>${newBtn('threads', '+ new thread')}</div><div class="sub">every story in motion.</div>
+    <nav class="tabs" aria-label="Filter threads" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${THREAD_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav>
+    <div class="list">${list.map(threadRow).join('')}${extra.map(partnerRow).join('')}</div>
+    ${list.length || extra.length ? '' : '<p class="empty">no threads here.</p>'}
+    ${extra.length ? '<p class="muted" style="margin-top:10px">partners without a thread yet are listed by their ooc turn.</p>' : ''}</section>`;
+}
+
+function vThread(id) {
+  const t = store.get('threads', id);
+  if (!t) return notFound();
+  const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId), pl = store.get('plots', t.plotId);
+  const at = THREAD_STAGES.indexOf(t.stage);
+  return `<a class="back" href="#/threads">‹ all threads</a>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(t.name)}.</h1></div>${editBtn('threads', id)}</div><div class="sub">${p ? 'a thread with ' + esc(p.name) + '.' : 'a thread.'}</div>
+    <div class="grid4">
+      <div><span class="chip">with</span><div style="margin-top:6px">${p ? link('partners', p.id, p.name) + (t.platform ? ` · ${esc(t.platform)}` : '') : '<span class="muted">not set</span>'}</div></div>
+      <div><span class="chip">pairing</span><div style="margin-top:6px">${r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>'}</div></div>
+      <div><span class="chip">plot</span><div style="margin-top:6px">${pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>'}</div></div>
+      <div><span class="chip">turn</span><div style="margin-top:6px">${esc(TURNS[t.turn || ''])}${t.last ? `<br><span class="muted">last reply ${esc(ago(t.last))}</span>` : ''}</div></div>
+    </div>
+    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}</section>
+    ${sec('where we are.', 'stage by stage.', `<ol class="stages" aria-label="Thread stages">${THREAD_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
+      <div class="head" style="margin-top:14px">${quick('threads', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
+    <div class="row">
+      ${sec('the thread.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="description">edit description</button>`)}
+      ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. keep a running summary here so you never lose the plot between replies.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
+    </div>
+    ${sec('replies.', 'the log.', ((t.log || []).length ? `<div class="log">${[...t.log].reverse().map(l => `<div><span>${esc(l.date || '')}</span><span class="lbl">${l.who === 'them' ? esc(p?.name || 'them') : 'me'}</span><span>${l.link ? `<a class="keep" href="${esc(safeUrl(l.link))}" target="_blank" rel="noopener">open ›</a> ` : ''}${esc(l.note || '')}</span></div>`).join('')}</div>` : '<p class="empty">no replies logged yet. "i replied" and "they replied" add a line here.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="log">edit the log</button>`)}`;
+}
+
+function vSettings() {
+  const on = sync.isOn();
+  return `<section><h1 class="t">settings.</h1><div class="sub">keeping it all safe.</div></section>
+    ${sec('google drive sync.', 'the same ledger on every device.', `
+      <p class="just" style="max-width:720px">ghostlight saves in this browser as you go. switch on drive sync to keep your phone, tablet and laptop in step: everything is copied into a hidden app folder in your google drive, and the newest copy wins.</p>
+      <form id="syncform" class="ed" style="padding:0;max-width:720px">
+        <label><span>google client id</span><input type="text" id="clientid" value="${esc(sync.clientId())}" placeholder="something.apps.googleusercontent.com" autocomplete="off"></label>
+        <div class="head"><button class="btn solid" type="submit">${on ? 'reconnect drive' : 'connect google drive'}</button>${on ? '<button class="btn" type="button" data-act="syncnow">sync now</button><button class="btn" type="button" data-act="disconnect">turn off sync</button>' : ''}<span class="muted" id="syncstate"></span></div>
+      </form>
+      <p class="muted" style="margin-top:12px">the client id comes from google cloud. the steps are in the readme of the ghostlight repo.</p>`)}
+    ${sec('backup.', 'a copy for safekeeping.', `
+      <p class="just" style="max-width:720px">download everything you've written as one file (pictures stay in this browser and in drive), or load a backup back in.</p>
+      <div class="head"><button class="btn" type="button" data-act="export">download backup</button><label class="btn" style="display:inline-flex;align-items:center">load a backup<input type="file" accept="application/json,.json" id="importfile" hidden></label></div>`)}`;
+}
+
+function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
+
+// ---------- router ----------
+const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread']], ['#/settings', 'vi. settings', ['settings']]];
+
+function parse() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const [path, qs] = raw.split('?');
+  const parts = path.split('/').map(decodeURIComponent);
+  return { page: parts[0] || '', id: parts[1], anchor: parts[2], q: new URLSearchParams(qs || '') };
+}
+
+let lastKey = '';
+function render() {
+  const { page, id, anchor, q } = parse();
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), settings: vSettings };
+  const main = $('#main');
+  const key = page + '/' + (id || '') + '?' + q;
+  const keepScroll = key === lastKey;
+  const y = window.scrollY;
+  main.innerHTML = (views[page] || notFound)();
+  document.querySelectorAll('.navlink').forEach(a => a.classList.toggle('on', NAV.find(n => n[0] === a.getAttribute('href'))[2].includes(page)));
+  hydrate(main);
+  const name = main.querySelector('h1')?.textContent || 'ghostlight';
+  document.title = `${name} · ghostlight`;
+  if (anchor) document.getElementById(anchor)?.scrollIntoView();
+  else if (keepScroll) window.scrollTo(0, y);
+  else window.scrollTo(0, 0);
+  if (page === 'settings') { paintSync(); sync.preload(); }
+  lastKey = key;
+}
+
+async function hydrate(root) {
+  for (const img of root.querySelectorAll('img[data-img]')) {
+    const u = await store.imageUrl(img.dataset.img);
+    const fallback = () => img.replaceWith(Object.assign(document.createElement('div'), { className: 'noimg ' + img.className, textContent: img.alt }));
+    if (u) { img.onerror = fallback; img.src = u; } else fallback();
+  }
+}
+
+// ---------- actions ----------
+const pickFiles = () => new Promise(res => {
+  const i = document.createElement('input');
+  i.type = 'file'; i.accept = 'image/*'; i.multiple = true;
+  i.onchange = () => res([...i.files]);
+  i.click();
+});
+
+document.addEventListener('click', async e => {
+  const ed = e.target.closest('[data-edit]');
+  if (ed) { openEditor(ed.dataset.edit, ed.dataset.id, { only: ed.dataset.only }); return; }
+  const nw = e.target.closest('[data-new]');
+  if (nw) { openEditor(nw.dataset.new, null, { preset: nw.dataset.preset ? JSON.parse(nw.dataset.preset) : {} }); return; }
+  const lb = e.target.closest('.mood img');
+  if (lb) { const d = $('#lightbox'); d.innerHTML = `<img src="${lb.src}" alt="mood board image"><form method="dialog" style="text-align:right;padding:8px"><button class="btn">close</button></form>`; d.showModal(); return; }
+  const a = e.target.closest('[data-act]');
+  if (!a) return;
+  const act = a.dataset.act;
+  const kind = a.dataset.kind;
+  const id = a.dataset.id;
+
+  if (act === 'cancel') { $('#ed').close(); editing = null; }
+  if (act === 'addrow') { const f = editing.fields.find(x => x.key === a.dataset.key); a.previousElementSibling.insertAdjacentHTML('beforeend', rowHtml(f)); a.previousElementSibling.lastElementChild.querySelector('input,textarea,select')?.focus(); }
+  if (act === 'rmrow') a.closest('.rw').remove();
+  if (act === 'clearpic') {
+    const box = a.closest('[data-pic]');
+    editing.pending[a.dataset.key] = null;
+    editing.cleared = { ...(editing.cleared || {}), [a.dataset.key]: true };
+    box.querySelector('[data-picurl]').value = '';
+    box.querySelector('[data-file]').value = '';
+    box.querySelector('.prev').replaceWith(Object.assign(document.createElement('div'), { className: 'noimg prev', textContent: 'no picture' }));
+  }
+  if (act === 'delete') {
+    if (!a.dataset.sure) { a.dataset.sure = '1'; a.textContent = 'sure? delete for good'; return; }
+    const { kind: k, item } = editing;
+    $('#ed').close(); editing = null;
+    await store.remove(k, item.id);
+    location.hash = { muses: '#/muses', partners: '#/partners', characters: '#/partners', relationships: '#/muses', plots: '#/plots', threads: '#/threads' }[k];
+    toast('deleted');
+  }
+  if (act === 'replied' || act === 'theyreplied') {
+    const x = structuredClone(store.get(kind, id));
+    x.turn = act === 'replied' ? 'them' : 'me';
+    x.last = today();
+    if (kind === 'threads') x.log = [...(x.log || []), { date: today(), who: act === 'replied' ? 'me' : 'them', link: '', note: '' }];
+    await store.save(kind, x);
+    toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
+  }
+  if (act === 'nextstage') {
+    const x = structuredClone(store.get('threads', id));
+    const i = THREAD_STAGES.indexOf(x.stage);
+    if (i < THREAD_STAGES.length - 1) { x.stage = THREAD_STAGES[i + 1]; await store.save('threads', x); toast('now: ' + x.stage); }
+  }
+  if (act === 'mood') {
+    const files = await pickFiles();
+    if (!files.length) return;
+    toast('adding ' + files.length + ' image' + (files.length > 1 ? 's' : '') + '…');
+    const x = structuredClone(store.get(kind, id));
+    x.moodboard = x.moodboard || [];
+    for (const f of files) x.moodboard.push(await store.addImage(f));
+    await store.save(kind, x);
+  }
+  if (act === 'unmood') {
+    const x = structuredClone(store.get(kind, id));
+    x.moodboard.splice(Number(a.dataset.i), 1);
+    await store.save(kind, x);
+  }
+  if (act === 'syncnow') sync.syncNow();
+  if (act === 'disconnect') { sync.disconnect(); render(); }
+  if (act === 'export') {
+    const blob = new Blob([JSON.stringify(store.state, null, 2)], { type: 'application/json' });
+    const l = document.createElement('a');
+    l.href = URL.createObjectURL(blob);
+    l.download = `ghostlight-backup-${today()}.json`;
+    l.click();
+  }
+});
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'syncform') return;
+  e.preventDefault();
+  try { await sync.connect($('#clientid').value); toast('drive connected'); render(); }
+  catch (err) { toast(err.message); }
+});
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'importfile') return;
+  const f = e.target.files[0];
+  if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!Array.isArray(data.muses) || !Array.isArray(data.partners)) throw new Error('not a ghostlight backup');
+    data.updatedAt = Date.now();
+    await store.replaceAll(data);
+    sync.scheduleSync();
+    toast('backup loaded');
+  } catch (err) { toast('could not load: ' + err.message); }
+});
+
+$('#syncbtn').addEventListener('click', () => {
+  if (!sync.isOn()) location.hash = '#/settings';
+  else sync.connect().catch(() => {});
+});
+
+let syncText = '';
+function paintSync() {
+  const el = $('#syncstate');
+  if (el) el.textContent = syncText;
+}
+sync.onStatus((s, t) => {
+  syncText = s === 'off' ? '' : t;
+  const msg = s === 'off' ? 'drive sync is off' : t;
+  $('#syncbtn').innerHTML = `<b>●</b> ${esc(msg)}`;
+  $('#syncbtn b').style.color = s === 'ok' ? '#7fbf8a' : s === 'error' || s === 'signin' ? '#f0a0a8' : s === 'busy' ? '#e0c070' : '#666';
+  paintSync();
+});
+
+// ---------- start ----------
+(async function boot() {
+  const had = await store.load();
+  if (!had) await store.replaceAll(structuredClone(seed), { silent: true });
+  store.onChange(e => { if (!e.remote) sync.scheduleSync(); render(); });
+  window.addEventListener('hashchange', render);
+  render();
+  sync.start();
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+})();
