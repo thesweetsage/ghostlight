@@ -12,6 +12,7 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
 - **iv. plots**: the idea, genre and tropes, and who you're writing it with.
 - **v. threads**: partner, pairing, plot, stage (getting to know → plotting → character creation → starter → active → on hiatus → finished), whose turn, a running "so far" summary and a reply log.
+- **the thread, word for word**: paste each post (yours and theirs) into the thread. They show as a timeline with the first line of each; click one to read it in full. *Italics*, **bold**, __underline__, ~~strike~~ and > quotes from Discord show as formatting. **read it all** shows the whole thread as one document, and it downloads as Word (.docx) or PDF (the PDF button opens your browser's print window: choose **Save as PDF**).
 - **vi. settings**: Google Drive sync and backups.
 
 Spotify and YouTube links play on the page. Mood board pictures are uploaded from your device.
@@ -61,4 +62,6 @@ Sign-ins last about an hour. After that, the sidebar says "tap to reconnect driv
 - `js/store.js`: saving in the browser (IndexedDB), including pictures.
 - `js/sync.js`: Google Drive sync.
 - `js/seed.js`: the starting data (Evelyn, Pip, the plots wanted, the partners).
+- `js/transcript.js`: thread posts, Discord formatting, and the Word and PDF downloads.
+- `js/vendor/docx.js`: the docx library (MIT licence) that makes the Word files.
 - `fonts/nightingale.ttf`: Nightingale by Francis Studio, free for personal use.

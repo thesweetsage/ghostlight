@@ -1,6 +1,7 @@
 import * as store from './store.js';
 import * as sync from './sync.js';
 import { seed } from './seed.js';
+import * as tr from './transcript.js';
 
 // ---------- constants ----------
 const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
@@ -536,7 +537,83 @@ function vThread(id) {
       ${sec('the thread.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="description">edit description</button>`)}
       ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. keep a running summary here so you never lose the plot between replies.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
     </div>
+    ${sec('the thread, word for word.', 'every post, theirs and mine.', postsHtml(t))}
     ${sec('replies.', 'the log.', ((t.log || []).length ? `<div class="log">${[...t.log].reverse().map(l => `<div><span>${esc(l.date || '')}</span><span class="lbl">${l.who === 'them' ? esc(p?.name || 'them') : 'me'}</span><span>${l.link ? `<a class="keep" href="${esc(safeUrl(l.link))}" target="_blank" rel="noopener">open ›</a> ` : ''}${esc(l.note || '')}</span></div>`).join('')}</div>` : '<p class="empty">no replies logged yet. "i replied" and "they replied" add a line here.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="log">edit the log</button>`)}`;
+}
+
+function postsHtml(t) {
+  const posts = t.posts || [];
+  const sp = tr.speakers(t);
+  const tools = `<div class="head" style="margin-bottom:14px">
+    <button class="btn solid" type="button" data-act="addpost" data-id="${esc(t.id)}">+ add a post</button>
+    ${posts.length ? `<a class="btn" href="#/read/${encodeURIComponent(t.id)}">read it all</a>
+    <button class="btn" type="button" data-act="docx" data-id="${esc(t.id)}">download word</button>
+    <button class="btn" type="button" data-act="pdf" data-id="${esc(t.id)}">download pdf</button>` : ''}</div>`;
+  if (!posts.length) return tools + '<p class="empty">no posts yet. paste each reply in, yours and theirs, and the whole thread lives here.</p>';
+  return tools + `<ol class="timeline">${posts.map((p, i) => `<li><details class="post">
+    <summary><span class="pdate">${esc(tr.niceDate(p.date))}</span><span class="chip${p.who === 'them' ? ' ghost' : ''}">${esc(p.who === 'them' ? sp.them : sp.me)}</span><span class="prev">${esc(tr.preview(p.text))}</span></summary>
+    <div class="ptext">${tr.toHtml(p.text)}</div>
+    <div class="head ptools">
+      <button class="add" type="button" data-act="editpost" data-id="${esc(t.id)}" data-pid="${esc(p.id)}">edit</button>
+      ${i > 0 ? `<button class="add" type="button" data-act="postup" data-id="${esc(t.id)}" data-pid="${esc(p.id)}" aria-label="Move this post earlier">↑ earlier</button>` : ''}
+      ${i < posts.length - 1 ? `<button class="add" type="button" data-act="postdown" data-id="${esc(t.id)}" data-pid="${esc(p.id)}" aria-label="Move this post later">↓ later</button>` : ''}
+      <span class="grow"></span>
+      <button class="add del" type="button" data-act="delpost" data-id="${esc(t.id)}" data-pid="${esc(p.id)}">delete</button>
+    </div></details></li>`).join('')}</ol>`;
+}
+
+let editingPost = null;
+function openPost(tid, pid) {
+  const t = store.get('threads', tid);
+  const sp = tr.speakers(t);
+  const posts = t.posts || [];
+  const existing = pid ? posts.find(p => p.id === pid) : null;
+  const last = posts[posts.length - 1];
+  const p = existing ? { ...existing } : { id: store.uid('post'), who: last ? (last.who === 'me' ? 'them' : 'me') : 'me', date: today(), text: '' };
+  editingPost = { tid, p, isNew: !existing };
+  const dlg = $('#ed');
+  dlg.innerHTML = `<form class="ed" id="postform" novalidate>
+    <h2 class="t">${existing ? 'edit post' : 'add a post'} <span style="font-size:.7em">· ${esc(t.name)}</span></h2>
+    <div class="two">
+      <label><span>who wrote it</span><select data-k="who"><option value="me"${p.who === 'me' ? ' selected' : ''}>${esc(sp.me)} (me)</option><option value="them"${p.who === 'them' ? ' selected' : ''}>${esc(sp.them)}${sp.themWriter ? ` (${esc(sp.themWriter)})` : ''}</option></select></label>
+      <label><span>date</span><input type="date" data-k="date" value="${esc(p.date)}"></label>
+    </div>
+    <label><span>the post (paste it as it is; *italics* and **bold** show as formatting)</span><textarea data-k="text" class="big" style="min-height:340px">${esc(p.text)}</textarea></label>
+    ${existing ? '' : '<label class="check"><input type="checkbox" data-k="turn" checked><span>update whose turn it is</span></label>'}
+    <div class="foot"><div></div><div><button type="button" class="btn" data-act="cancel">cancel</button><button type="submit" class="btn solid">save</button></div></div>
+  </form>`;
+  dlg.showModal();
+  dlg.querySelector('textarea').focus();
+}
+
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'postform') return;
+  e.preventDefault();
+  const f = e.target;
+  const { tid, p, isNew } = editingPost;
+  p.who = f.querySelector('[data-k=who]').value;
+  p.date = f.querySelector('[data-k=date]').value || today();
+  p.text = f.querySelector('[data-k=text]').value.replace(/\s+$/, '');
+  if (!p.text.trim()) { toast('paste the post first'); return; }
+  const t = structuredClone(store.get('threads', tid));
+  t.posts = t.posts || [];
+  const i = t.posts.findIndex(x => x.id === p.id);
+  if (i < 0) t.posts.push(p); else t.posts[i] = p;
+  if (isNew && f.querySelector('[data-k=turn]')?.checked) {
+    t.turn = p.who === 'me' ? 'them' : 'me';
+    if (!t.last || p.date >= t.last) t.last = p.date;
+  }
+  $('#ed').close();
+  editingPost = null;
+  await store.save('threads', t);
+  toast('post saved');
+});
+
+function vRead(id, q) {
+  const t = store.get('threads', id);
+  if (!t) return notFound();
+  if (q.get('print')) setTimeout(() => { window.print(); history.replaceState(null, '', `#/read/${encodeURIComponent(id)}`); }, 700);
+  return tr.readView(t);
 }
 
 function vSettings() {
@@ -557,7 +634,7 @@ function vSettings() {
 function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
 
 // ---------- router ----------
-const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread']], ['#/settings', 'vi. settings', ['settings']]];
+const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread', 'read']], ['#/settings', 'vi. settings', ['settings']]];
 
 function parse() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -569,7 +646,7 @@ function parse() {
 let lastKey = '';
 function render() {
   const { page, id, anchor, q } = parse();
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), settings: vSettings };
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), read: () => vRead(id, q), settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -615,7 +692,7 @@ document.addEventListener('click', async e => {
   const kind = a.dataset.kind;
   const id = a.dataset.id;
 
-  if (act === 'cancel') { $('#ed').close(); editing = null; }
+  if (act === 'cancel') { $('#ed').close(); editing = null; editingPost = null; }
   if (act === 'addrow') { const f = editing.fields.find(x => x.key === a.dataset.key); a.previousElementSibling.insertAdjacentHTML('beforeend', rowHtml(f)); a.previousElementSibling.lastElementChild.querySelector('input,textarea,select')?.focus(); }
   if (act === 'rmrow') a.closest('.rw').remove();
   if (act === 'clearpic') {
@@ -661,6 +738,22 @@ document.addEventListener('click', async e => {
     x.moodboard.splice(Number(a.dataset.i), 1);
     await store.save(kind, x);
   }
+  if (act === 'addpost') openPost(id);
+  if (act === 'editpost') openPost(id, a.dataset.pid);
+  if (act === 'delpost' || act === 'postup' || act === 'postdown') {
+    if (act === 'delpost' && !a.dataset.sure) { a.dataset.sure = '1'; a.textContent = 'sure? delete'; return; }
+    const t = structuredClone(store.get('threads', id));
+    const i = t.posts.findIndex(p => p.id === a.dataset.pid);
+    if (act === 'delpost') t.posts.splice(i, 1);
+    else { const j = act === 'postup' ? i - 1 : i + 1; [t.posts[i], t.posts[j]] = [t.posts[j], t.posts[i]]; }
+    await store.save('threads', t);
+    if (act !== 'delpost') document.querySelectorAll('.post')[act === 'postup' ? i - 1 : i + 1]?.setAttribute('open', '');
+  }
+  if (act === 'docx') {
+    toast('making the word file…');
+    try { await tr.downloadDocx(store.get('threads', id)); } catch (err) { toast(err.message); }
+  }
+  if (act === 'pdf') location.hash = `#/read/${encodeURIComponent(id)}?print=1`;
   if (act === 'syncnow') sync.syncNow();
   if (act === 'disconnect') { sync.disconnect(); render(); }
   if (act === 'export') {
