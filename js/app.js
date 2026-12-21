@@ -9,9 +9,9 @@ const THREAD_STAGES = ['getting to know', 'plotting', 'character creation', 'sta
 const PLOT_STATUS = ['wanted', 'in progress', 'finished', 'shelved'];
 const TURNS = { me: 'i owe a reply', them: 'waiting on them', ooc: 'chatting ooc', '': 'turn not set' };
 const TURN_OPTS = Object.entries(TURNS).map(([v, l]) => ({ v, l }));
-const PREFIX = { muses: 'muse', partners: 'partner', characters: 'char', relationships: 'rel', plots: 'plot', threads: 'thread' };
+const PREFIX = { todos: 'todo', muses: 'muse', partners: 'partner', characters: 'char', relationships: 'rel', plots: 'plot', threads: 'thread' };
 const ROUTE = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
-const NOUN = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
+const NOUN = { todos: 'to-do', muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -166,6 +166,15 @@ const SCHEMA = {
     { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 }
   ]
 };
+SCHEMA.todos = [
+  { key: 'name', label: 'what needs doing', req: 1 },
+  { key: 'link', label: 'for (optional)', type: 'select', half: 1, options: () => [{ v: '', l: 'nothing in particular' },
+    ...store.all('partners').map(p => ({ v: 'partners:' + p.id, l: 'partner: ' + p.name })),
+    ...store.all('threads').map(t => ({ v: 'threads:' + t.id, l: 'thread: ' + t.name })),
+    ...store.all('muses').map(m => ({ v: 'muses:' + m.id, l: 'muse: ' + m.name }))] },
+  { key: 'due', label: 'due (optional)', type: 'date', half: 1 },
+  { key: 'notes', label: 'notes (optional)', type: 'area' }
+];
 const opts = kind => store.all(kind).map(x => ({ v: x.id, l: x.name }));
 const normOpts = o => (typeof o === 'function' ? o() : o).map(x => typeof x === 'string' ? { v: x, l: x } : x);
 
@@ -226,7 +235,7 @@ function rowHtml(f, r = {}) {
 
 function openEditor(kind, id, { only, preset } = {}) {
   const existing = id ? store.get(kind, id) : null;
-  const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), ...(preset || {}) };
+  const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), createdAt: Date.now(), ...(preset || {}) };
   if (!existing && kind === 'threads' && !item.stage) item.stage = 'plotting';
   if (!existing && kind === 'partners' && !item.stage) item.stage = 'getting to know';
   if (!existing && kind === 'plots' && !item.status) item.status = 'wanted';
@@ -300,7 +309,7 @@ document.addEventListener('submit', async e => {
   await store.save(kind, item);
   $('#ed').close();
   editing = null;
-  if (wasNew) location.hash = href(kind, item.id);
+  if (wasNew && ROUTE[kind]) location.hash = href(kind, item.id);
   toast('saved');
 });
 
@@ -341,6 +350,34 @@ const turnItems = turn => [
   ...store.all('partners').filter(p => p.turn === turn && !threadsOf(p.id).length).map(p => ({ p, row: partnerRow(p), last: p.last }))
 ].sort((a, b) => (a.last || '9').localeCompare(b.last || '9'));
 
+let showDone = false;
+const todoLink = td => {
+  const [k, id] = (td.link || '').split(':');
+  const x = k && id && store.get(k, id);
+  return x ? `<a class="chip ghost" href="${href(k, id)}">${esc(x.name)}</a>` : '';
+};
+function todoRow(td) {
+  const overdue = !td.done && td.due && td.due < today();
+  return `<div class="todo${td.done ? ' done' : ''}${overdue ? ' overdue' : ''}">
+    <button class="tick" type="button" data-act="tick" data-id="${esc(td.id)}" aria-label="${td.done ? 'Mark as not done' : 'Mark as done'}" aria-pressed="${td.done ? 'true' : 'false'}">${td.done ? '✓' : ''}</button>
+    <div class="tbody"><span class="ttext">${esc(td.name)}</span>${todoLink(td)}${td.due ? `<span class="tdue">${overdue ? 'overdue · ' : 'due '}${esc(tr.niceDate(td.due))}</span>` : ''}${td.notes ? `<div class="muted tnote">${esc(td.notes)}</div>` : ''}</div>
+    <button class="add" type="button" data-edit="todos" data-id="${esc(td.id)}">edit</button></div>`;
+}
+const todoSort = (a, b) => (a.due || '9999').localeCompare(b.due || '9999') || (a.createdAt || 0) - (b.createdAt || 0);
+// to-dos linked to these, e.g. a partner and each of their threads
+function todosFor(links, preset) {
+  const list = store.all('todos').filter(t => !t.done && links.includes(t.link)).sort(todoSort);
+  return (list.length ? `<div class="todos">${list.map(todoRow).join('')}</div>` : '<p class="empty">nothing to do here.</p>') + newBtn('todos', '+ add a to-do', preset);
+}
+function todoSection() {
+  const open = store.all('todos').filter(t => !t.done).sort(todoSort);
+  const done = store.all('todos').filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
+  return sec('to do.', 'everything besides replies.',
+    (open.length ? `<div class="todos">${open.map(todoRow).join('')}</div>` : '<p class="empty">nothing on the list.</p>')
+    + `<div class="head" style="margin-top:10px">${newBtn('todos', '+ add a to-do')}${done.length ? `<button class="add" type="button" data-act="showdone">${showDone ? 'hide' : 'show'} done (${done.length})</button>` : ''}</div>`
+    + (showDone && done.length ? `<div class="todos" style="margin-top:12px">${done.map(todoRow).join('')}</div><button class="add del" type="button" data-act="cleardone" style="margin-top:10px">clear done</button>` : ''));
+}
+
 function vDashboard() {
   const owe = turnItems('me'), wait = turnItems('them');
   const plotting = store.all('partners').filter(p => p.stage === 'plotting').length;
@@ -350,6 +387,7 @@ function vDashboard() {
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
   return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
     <div class="grid4">${tallies.map(([n, l, h]) => `<a class="box tally" href="${h}"><b>${n}</b><span>${l}</span></a>`).join('')}</div></section>
+    ${todoSection()}
     ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
     ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
     ${sec('partners.', "who's writing with me.", `<div class="list">${store.all('partners').map(partnerRow).join('')}</div>`)}
@@ -425,6 +463,7 @@ function vPartner(id) {
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + newBtn('characters', '+ add a muse of theirs', { partnerId: id }))}
       ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
     </div>
+    ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'threads:' + t.id)], { link: 'partners:' + id }))}
     ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
     <div class="row">
       ${sec('their preferences.', 'likes, limits, length.', (p.prefs ? `<div class="just">${paras(p.prefs)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="prefs">${p.prefs ? 'edit' : '+ add preferences'}</button>`)}
@@ -532,6 +571,7 @@ function vThread(id) {
     ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}</section>
     ${sec('where we are.', 'stage by stage.', `<ol class="stages" aria-label="Thread stages">${THREAD_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
       <div class="head" style="margin-top:14px">${quick('threads', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
+    ${sec('to do.', 'for this thread.', todosFor(['threads:' + id], { link: 'threads:' + id }))}
     <div class="row">
       ${sec('the thread.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="description">edit description</button>`)}
       ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. keep a running summary here so you never lose the plot between replies.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
@@ -706,7 +746,7 @@ document.addEventListener('click', async e => {
     const { kind: k, item } = editing;
     $('#ed').close(); editing = null;
     await store.remove(k, item.id);
-    location.hash = { muses: '#/muses', partners: '#/partners', characters: '#/partners', relationships: '#/muses', plots: '#/plots', threads: '#/threads' }[k];
+    if (k !== 'todos') location.hash = { muses: '#/muses', partners: '#/partners', characters: '#/partners', relationships: '#/muses', plots: '#/plots', threads: '#/threads' }[k];
     toast('deleted');
   }
   if (act === 'replied' || act === 'theyreplied') {
@@ -734,6 +774,18 @@ document.addEventListener('click', async e => {
     const x = structuredClone(store.get(kind, id));
     x.moodboard.splice(Number(a.dataset.i), 1);
     await store.save(kind, x);
+  }
+  if (act === 'tick') {
+    const x = structuredClone(store.get('todos', id));
+    x.done = !x.done; x.doneAt = x.done ? Date.now() : 0;
+    await store.save('todos', x);
+    if (x.done) toast('done');
+  }
+  if (act === 'showdone') { showDone = !showDone; render(); }
+  if (act === 'cleardone') {
+    if (!a.dataset.sure) { a.dataset.sure = '1'; a.textContent = 'sure? clear them all'; return; }
+    for (const t of store.all('todos').filter(t => t.done)) await store.remove('todos', t.id);
+    toast('cleared');
   }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);

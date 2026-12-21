@@ -6,7 +6,8 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 
 ## What's in it
 
-- **i. dashboard**: replies you owe, threads waiting on partners, partners, muses and wanted plots.
+- **i. dashboard**: your to-do list, replies you owe, threads waiting on partners, partners, muses and wanted plots.
+- **to-dos**: anything you need to do besides replying (a character sheet, a playlist, an OOC message). Link one to a partner, thread or muse if you like, and give it a due date if you want; it then shows on that partner's or thread's page too, and overdue ones turn pink. Ticked ones move to a "done" list you can show or clear.
 - **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
 - **iii. partners**: handle, platform, stage, whose turn it is, preferences, OOC notes, their characters and your threads with them.
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.

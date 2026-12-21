@@ -2,7 +2,7 @@
 // and sync.js copies it to Google Drive when that is switched on.
 
 const DB_NAME = 'ghostlight';
-const KINDS = ['muses', 'partners', 'characters', 'relationships', 'plots', 'threads'];
+const KINDS = ['muses', 'partners', 'characters', 'relationships', 'plots', 'threads', 'todos'];
 
 let dbp = null;
 function open() {
@@ -90,6 +90,7 @@ export async function remove(kind, id) {
   if (kind === 'characters') unlink('relationships', 'characterId');
   if (kind === 'relationships') unlink('threads', 'relationshipId');
   if (kind === 'plots') { unlink('threads', 'plotId'); unlink('relationships', 'plotId'); }
+  state.todos.forEach(t => { if (t.link === kind + ':' + id) t.link = ''; });
   state.updatedAt = Date.now();
   await persist();
   listeners.forEach(fn => fn({ kind, id }));

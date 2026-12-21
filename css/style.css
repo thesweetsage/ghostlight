@@ -211,3 +211,18 @@ a.btn { display: inline-flex; align-items: center; }
   .ptext, .ptext strong { color: #111; }
   .ptext p.q { color: #444; }
 }
+
+/* to-dos */
+.todos { display: flex; flex-direction: column; }
+.todo { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid #3a1514; }
+.tick { width: 30px; height: 30px; margin: 7px; border: 2px double var(--red); background: transparent; color: var(--white); cursor: pointer; font-size: 16px; line-height: 1; }
+.tick:hover { background: rgba(121, 22, 19, .35); }
+.tbody { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.ttext { text-transform: none; color: var(--white); }
+.tdue { font-size: 13px; color: var(--dim); }
+.tnote { flex-basis: 100%; text-transform: none; font-size: 14px; }
+.todo .add { min-height: 36px; padding: 4px 10px; }
+.todo.overdue .tdue { color: #f0a0a8; }
+.todo.overdue .tick { border-color: #f0a0a8; }
+.todo.done .ttext { text-decoration: line-through; color: var(--faint); }
+.todo.done .tick { background: var(--red); }
