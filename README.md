@@ -11,7 +11,7 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 - **iii. partners**: handle, platform, stage, whose turn it is, preferences, OOC notes, their characters and your threads with them.
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
 - **iv. plots**: the idea, genre and tropes, and who you're writing it with.
-- **v. threads**: partner, pairing, plot, stage (getting to know → plotting → character creation → starter → active → on hiatus → finished), whose turn, a running "so far" summary and a reply log.
+- **v. threads**: partner, pairing, plot, stage (getting to know → plotting → character creation → starter → active → on hiatus → finished), whose turn, a running "so far" summary and every post, word for word.
 - **the thread, word for word**: paste each post (yours and theirs) into the thread. They show as a timeline with the first line of each; click one to read it in full. *Italics*, **bold**, __underline__, ~~strike~~ and > quotes from Discord show as formatting. **read it all** shows the whole thread as one document, and it downloads as Word (.docx) or PDF (the PDF button opens your browser's print window: choose **Save as PDF**).
 - **vi. settings**: Google Drive sync and backups.
 

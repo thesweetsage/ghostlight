@@ -163,8 +163,7 @@ const SCHEMA = {
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
     { key: 'link', label: 'where the thread lives (link)', type: 'url', half: 1 },
     { key: 'description', label: "what it's about", type: 'area' },
-    { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 },
-    { key: 'log', label: 'reply log', type: 'rows', cols: [{ key: 'date', label: 'date', type: 'date' }, { key: 'who', label: 'who', type: 'select', options: [{ v: 'me', l: 'me' }, { v: 'them', l: 'them' }] }, { key: 'link', label: 'link', type: 'url' }, { key: 'note', label: 'note' }], addLabel: '+ log a reply' }
+    { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 }
   ]
 };
 const opts = kind => store.all(kind).map(x => ({ v: x.id, l: x.name }));
@@ -537,7 +536,7 @@ function vThread(id) {
       ${sec('the thread.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="description">edit description</button>`)}
       ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. keep a running summary here so you never lose the plot between replies.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
     </div>
-    ${sec('replies.', 'the thread, word for word.', postsHtml(t) + '<h3 class="t" style="margin:26px 0 8px">the log.</h3>' + ((t.log || []).length ? `<div class="log">${[...t.log].reverse().map(l => `<div><span>${esc(l.date || '')}</span><span class="lbl">${l.who === 'them' ? esc(p?.name || 'them') : 'me'}</span><span>${l.link ? `<a class="keep" href="${esc(safeUrl(l.link))}" target="_blank" rel="noopener">open ›</a> ` : ''}${esc(l.note || '')}</span></div>`).join('')}</div>` : '<p class="empty">no replies logged yet. "i replied" and "they replied" add a line here.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="log">edit the log</button>`)}`;
+    ${sec('replies.', 'the thread, word for word.', postsHtml(t))}`;
 }
 
 function postsHtml(t) {
@@ -714,7 +713,6 @@ document.addEventListener('click', async e => {
     const x = structuredClone(store.get(kind, id));
     x.turn = act === 'replied' ? 'them' : 'me';
     x.last = today();
-    if (kind === 'threads') x.log = [...(x.log || []), { date: today(), who: act === 'replied' ? 'me' : 'them', link: '', note: '' }];
     await store.save(kind, x);
     toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
   }
