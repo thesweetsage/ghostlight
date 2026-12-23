@@ -9,6 +9,7 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 - **i. dashboard**: your to-do list, replies you owe, threads waiting on partners, partners, muses and wanted plots.
 - **to-dos**: anything you need to do besides replying (a character sheet, a playlist, an OOC message). Link one to a partner, thread or muse if you like, and give it a due date if you want; it then shows on that partner's or thread's page too, and overdue ones turn pink. Ticked ones move to a "done" list you can show or clear.
 - **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
+- **muse sheets**: on the muses page, **download blank sheet** gives an Excel file with every profile field (tabs: profile, stats, verses, HCs, playlists, writing samples). Fill it in, then **import a muse sheet** adds the muse. If a muse with that name already exists, you choose to update it or add a new one; updating keeps the portrait, mood board and anything the sheet leaves empty. Pictures are added in the app.
 - **iii. partners**: handle, platform, stage, whose turn it is, preferences, OOC notes, their characters and your threads with them.
 - **whose turn it is** is shared between a partner and their open threads: "I replied" / "they replied" (or adding a post) on either one updates both, and the dashboard counts replies per partner.
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
@@ -66,4 +67,5 @@ Sign-ins last about an hour. After that, the sidebar says "tap to reconnect driv
 - `js/seed.js`: the starting data (Evelyn, Pip, the plots wanted, the partners).
 - `js/transcript.js`: thread posts, Discord formatting, and the Word and PDF downloads.
 - `js/vendor/docx.js`: the docx library (MIT licence) that makes the Word files.
+- `js/musesheet.js` and `js/vendor/exceljs.js` (ExcelJS, MIT licence): the muse sheet template and import.
 - `fonts/nightingale.ttf`: Nightingale by Francis Studio, free for personal use.

@@ -2,6 +2,7 @@ import * as store from './store.js';
 import * as sync from './sync.js';
 import { seed } from './seed.js';
 import * as tr from './transcript.js';
+import * as ms from './musesheet.js';
 
 // ---------- constants ----------
 const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
@@ -430,7 +431,10 @@ function vDashboard() {
 
 function vMuses() {
   const muses = store.all('muses');
-  return `<section><div class="head"><div class="grow"><h1 class="t">muses.</h1></div>${newBtn('muses', '+ new muse')}</div><div class="sub">every one of my ocs.</div>
+  return `<section><div class="head"><div class="grow"><h1 class="t">muses.</h1></div>
+      <button class="add" type="button" data-act="sheettemplate">download blank sheet</button>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import a muse sheet<input type="file" id="museimport" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+      ${newBtn('muses', '+ new muse')}</div><div class="sub">every one of my ocs.</div>
     <div class="grid2">${muses.map(m => `<a class="card" href="${href('muses', m.id)}" style="flex-direction:row;align-items:flex-start;gap:14px">
       ${pic(m.portrait, '', m.name)}<div style="display:flex;flex-direction:column;gap:6px">
       <span class="t" style="font-size:22px">${esc(m.name)}.</span><span class="lbl">${esc(m.title || '')}</span>
@@ -823,6 +827,12 @@ document.addEventListener('click', async e => {
     for (const t of store.all('todos').filter(t => t.done)) await store.remove('todos', t.id);
     toast('cleared');
   }
+  if (act === 'sheettemplate') { try { await ms.downloadTemplate(); } catch (err) { toast(err.message); } }
+  if (act === 'importnew' || act === 'importupdate') {
+    const { muse } = pendingImport; pendingImport = null;
+    $('#ed').close();
+    await finishImport(muse, act === 'importupdate' ? a.dataset.id : null);
+  }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
   if (act === 'delpost' || act === 'postup' || act === 'postdown') {
@@ -855,6 +865,44 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   try { await sync.connect($('#clientid').value); toast('drive connected'); render(); }
   catch (err) { toast(err.message); }
+});
+
+// ---------- muse sheet import ----------
+let pendingImport = null;
+async function finishImport(muse, intoId) {
+  let item;
+  if (intoId) {
+    // update: fill in what the sheet has, keep pictures and anything it leaves empty
+    item = structuredClone(store.get('muses', intoId));
+    Object.entries(muse).forEach(([k, v]) => { if (Array.isArray(v) ? v.length : v) item[k] = v; });
+  } else {
+    item = { id: store.uid('muse'), createdAt: Date.now(), portrait: '', moodboard: [], stats: [], verses: [], hcs: [], playlists: [], samples: [], ...muse };
+  }
+  item.hcs = (item.hcs || []).map(h => typeof h === 'string' ? { text: h } : h);
+  await store.save('muses', item);
+  location.hash = href('muses', item.id);
+  toast(intoId ? 'muse updated from the sheet' : 'muse added');
+}
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'museimport') return;
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    toast('reading the sheet…');
+    const muse = await ms.parseMuseSheet(f);
+    const match = store.all('muses').find(m => (m.name || '').trim().toLowerCase() === muse.name.trim().toLowerCase());
+    if (!match) return finishImport(muse, null);
+    pendingImport = { muse };
+    const dlg = $('#ed');
+    dlg.innerHTML = `<div class="ed"><h2 class="t">${esc(match.name)} is already here.</h2>
+      <p>update the existing muse with this sheet, or add it as a new one?</p>
+      <p class="muted">updating fills in everything the sheet has and keeps the portrait, mood board and anything the sheet leaves empty.</p>
+      <div class="foot"><div><button type="button" class="btn" data-act="cancel">cancel</button></div>
+      <div><button type="button" class="btn" data-act="importnew">add as new</button><button type="button" class="btn solid" data-act="importupdate" data-id="${esc(match.id)}">update ${esc(match.name.split(' ')[0])}</button></div></div></div>`;
+    dlg.showModal();
+  } catch (err) { toast('could not read it: ' + err.message); }
 });
 
 document.addEventListener('change', async e => {
