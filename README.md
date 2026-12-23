@@ -10,6 +10,7 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 - **to-dos**: anything you need to do besides replying (a character sheet, a playlist, an OOC message). Link one to a partner, thread or muse if you like, and give it a due date if you want; it then shows on that partner's or thread's page too, and overdue ones turn pink. Ticked ones move to a "done" list you can show or clear.
 - **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
 - **iii. partners**: handle, platform, stage, whose turn it is, preferences, OOC notes, their characters and your threads with them.
+- **whose turn it is** is shared between a partner and their open threads: "I replied" / "they replied" (or adding a post) on either one updates both, and the dashboard counts replies per partner.
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
 - **iv. plots**: the idea, genre and tropes, and who you're writing it with.
 - **v. threads**: partner, pairing, plot, stage (getting to know → plotting → character creation → starter → active → on hiatus → finished), whose turn, a running "so far" summary and every post, word for word.

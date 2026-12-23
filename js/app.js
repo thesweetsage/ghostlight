@@ -236,6 +236,7 @@ function rowHtml(f, r = {}) {
 function openEditor(kind, id, { only, preset } = {}) {
   const existing = id ? store.get(kind, id) : null;
   const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), createdAt: Date.now(), ...(preset || {}) };
+  if (existing && kind === 'partners') Object.assign(item, turnOf(existing)); // show the shared turn
   if (!existing && kind === 'threads' && !item.stage) item.stage = 'plotting';
   if (!existing && kind === 'partners' && !item.stage) item.stage = 'getting to know';
   if (!existing && kind === 'plots' && !item.status) item.status = 'wanted';
@@ -304,9 +305,13 @@ document.addEventListener('submit', async e => {
     const f = $('#edform');
     if (!f.querySelector('[data-key="museId"]').value || !f.querySelector('[data-key="characterId"]').value) { toast('pick both characters'); return; }
   }
+  const before = store.get(kind, editing.item.id);
+  const prevTurn = before && kind === 'partners' ? turnOf(before).turn : before?.turn;
   const item = await collect();
   const wasNew = editing.isNew;
+  if ((kind === 'partners' || kind === 'threads') && (item.turn || '') !== (prevTurn || '')) item.turnAt = Date.now();
   await store.save(kind, item);
+  await matchTurns(kind, item, prevTurn);
   $('#ed').close();
   editing = null;
   if (wasNew && ROUTE[kind]) location.hash = href(kind, item.id);
@@ -334,7 +339,7 @@ function partnerRow(p) {
     <span class="nm">${esc(p.name)}</span>
     <span class="meta">${esc([p.handle !== p.name ? p.handle : '', p.platform].filter(Boolean).join(' · '))}</span>
     <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} thread${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
-    <span>${turnChip(p.turn)}</span></a>`;
+    <span>${turnChip(turnOf(p).turn)}</span></a>`;
 }
 function threadRow(t) {
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId);
@@ -344,11 +349,37 @@ function threadRow(t) {
     <span class="meta">${esc(t.stage || '')}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
     <span>${turnChip(t.turn)}</span></a>`;
 }
-// A partner's own turn only counts when they have no threads yet.
-const turnItems = turn => [
-  ...store.all('threads').filter(t => t.turn === turn && t.stage !== 'finished').map(t => ({ t, row: threadRow(t), last: t.last })),
-  ...store.all('partners').filter(p => p.turn === turn && !threadsOf(p.id).length).map(p => ({ p, row: partnerRow(p), last: p.last }))
-].sort((a, b) => (a.last || '9').localeCompare(b.last || '9'));
+// Partners and their threads share one "whose turn": a partner with open
+// threads follows them (any reply owed means you owe), otherwise their own.
+const openThreads = pid => threadsOf(pid).filter(t => t.stage !== 'finished' && t.stage !== 'on hiatus');
+// Whichever was set most recently wins, so older entries that drifted apart line up.
+const turnTime = x => x.turnAt || x.updatedAt || 0;
+function turnOf(p) {
+  const ts = openThreads(p.id);
+  if (!ts.length) return { turn: p.turn || '', last: p.last || '' };
+  if (p.turn && turnTime(p) > Math.max(...ts.map(turnTime))) return { turn: p.turn, last: p.last || '' };
+  const turn = ['me', 'them', 'ooc'].find(v => ts.some(t => t.turn === v)) || '';
+  const last = ts.map(t => t.last || '').concat(p.last || '').sort().pop() || '';
+  return { turn, last };
+}
+// After a thread changes, bring its partner in line; after a partner's
+// turn changes, carry it to their open threads.
+async function matchTurns(kind, item, prevTurn) {
+  if (kind === 'threads' && item.partnerId) {
+    const p = store.get('partners', item.partnerId);
+    if (!p) return;
+    const d = turnOf(p);
+    if (d.turn !== (p.turn || '') || d.last !== (p.last || '')) await store.save('partners', { ...structuredClone(p), turn: d.turn, last: d.last, turnAt: Date.now() });
+  }
+  if (kind === 'partners' && (item.turn || '') !== (prevTurn || '')) {
+    for (const t of openThreads(item.id)) {
+      if ((t.turn || '') !== (item.turn || '')) await store.save('threads', { ...structuredClone(t), turn: item.turn, last: item.last || t.last, turnAt: Date.now() });
+    }
+  }
+}
+const turnItems = turn => store.all('partners').filter(p => turnOf(p).turn === turn)
+  .map(p => ({ row: partnerRow(p), last: turnOf(p).last }))
+  .sort((a, b) => (a.last || '9').localeCompare(b.last || '9'));
 
 let showDone = false;
 const todoLink = td => {
@@ -382,7 +413,7 @@ function vDashboard() {
   const owe = turnItems('me'), wait = turnItems('them');
   const plotting = store.all('partners').filter(p => p.stage === 'plotting').length;
   const active = store.all('threads').filter(t => t.stage === 'active').length;
-  const tallies = [[owe.length, 'i owe a reply', '#/threads?turn=me'], [wait.length, 'waiting on them', '#/threads?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active threads', '#/threads?stage=active']];
+  const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active threads', '#/threads?stage=active']];
   const muses = store.all('muses');
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
   return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
@@ -439,7 +470,7 @@ function vPartners(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
   let list = store.all('partners');
   if (stage) list = list.filter(p => p.stage === stage);
-  if (turn) list = list.filter(p => p.turn === turn);
+  if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
   return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me.</div>
     <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}</nav>
@@ -458,7 +489,7 @@ function vPartner(id) {
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
   return `<a class="back" href="#/partners">‹ all partners</a>
     <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
-    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(p.turn)}${p.last ? `<span class="muted">last reply ${esc(ago(p.last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
+    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + newBtn('characters', '+ add a muse of theirs', { partnerId: id }))}
       ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
@@ -546,7 +577,7 @@ function vThreads(q) {
   let list = store.all('threads');
   if (stage) list = list.filter(t => t.stage === stage);
   if (turn) list = list.filter(t => t.turn === turn);
-  const extra = turn ? store.all('partners').filter(p => p.turn === turn && !threadsOf(p.id).length) : [];
+  const extra = turn ? store.all('partners').filter(p => turnOf(p).turn === turn && !openThreads(p.id).length) : [];
   const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/threads${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
   return `<section><div class="head"><div class="grow"><h1 class="t">threads.</h1></div>${newBtn('threads', '+ new thread')}</div><div class="sub">every story in motion.</div>
     <nav class="tabs" aria-label="Filter threads" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${THREAD_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav>
@@ -639,11 +670,13 @@ document.addEventListener('submit', async e => {
   if (i < 0) t.posts.push(p); else t.posts[i] = p;
   if (isNew && f.querySelector('[data-k=turn]')?.checked) {
     t.turn = p.who === 'me' ? 'them' : 'me';
+    t.turnAt = Date.now();
     if (!t.last || p.date >= t.last) t.last = p.date;
   }
   $('#ed').close();
   editingPost = null;
   await store.save('threads', t);
+  await matchTurns('threads', t);
   toast('post saved');
 });
 
@@ -751,15 +784,18 @@ document.addEventListener('click', async e => {
   }
   if (act === 'replied' || act === 'theyreplied') {
     const x = structuredClone(store.get(kind, id));
+    const prevTurn = kind === 'partners' ? turnOf(x).turn : x.turn;
     x.turn = act === 'replied' ? 'them' : 'me';
     x.last = today();
+    x.turnAt = Date.now();
     await store.save(kind, x);
+    await matchTurns(kind, x, prevTurn);
     toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
   }
   if (act === 'nextstage') {
     const x = structuredClone(store.get('threads', id));
     const i = THREAD_STAGES.indexOf(x.stage);
-    if (i < THREAD_STAGES.length - 1) { x.stage = THREAD_STAGES[i + 1]; await store.save('threads', x); toast('now: ' + x.stage); }
+    if (i < THREAD_STAGES.length - 1) { x.stage = THREAD_STAGES[i + 1]; await store.save('threads', x); await matchTurns('threads', x); toast('now: ' + x.stage); }
   }
   if (act === 'mood') {
     const files = await pickFiles();
