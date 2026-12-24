@@ -539,7 +539,9 @@ function vMuse(id) {
   const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
   const tabs = [['info', 'info.'], ['biography', 'biography.'], ...(m.extras || []).map((e, i) => ['extra-' + i, (e.title || 'untitled') + '.']), ['verses', 'verses.'], ['hcs', 'HCs.'], ['playlists', 'playlists.'], ['moodboard', 'mood board.'], ['writing', 'writing.'], ['relationships', 'relationships.']];
   return `<a class="back" href="#/muses">‹ all muses</a>
-    <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>${editBtn('muses', id, 'edit profile', PROFILE_KEYS.replace(',description', ''))}</div>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="muses" data-into="${esc(id)}" accept=".xlsx" hidden></label>
+      ${editBtn('muses', id, 'edit profile', PROFILE_KEYS.replace(',description', ''))}</div>
     <div class="sub">${esc(m.subtitle || m.name)}</div>
     ${downloadBar('muses', id)}
     <nav class="tabs" aria-label="On this page" style="margin-top:12px">${tabs.map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${esc(l)}</a>`).join('')}</nav></section>
@@ -602,7 +604,7 @@ function vCharacter(id) {
   const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
   return `<a class="back" href="${p ? href('partners', p.id) : '#/partners'}">‹ ${p ? esc(p.name) : 'partners'}</a>
     <section><div class="head"><div class="grow"><h1 class="t">${esc(c.title || c.name)}${c.title ? '' : '.'}</h1></div>
-      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(c.partnerId || '')}" accept=".xlsx" hidden></label>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(c.partnerId || '')}" data-into="${esc(id)}" accept=".xlsx" hidden></label>
       ${editBtn('characters', id, 'edit profile')}</div>
     <div class="sub">${esc(c.subtitle || (c.title ? c.name : '') || (p ? p.name + "'s muse." : "a partner's muse."))}</div>
     ${c.title || c.subtitle ? `<p class="muted">${esc(c.name)}${p ? ` · ${esc(p.name)}'s muse` : ''}</p>` : ''}${downloadBar('characters', id)}</section>
@@ -998,13 +1000,14 @@ async function finishImport(kind, sheet, intoId, partnerId) {
 
 document.addEventListener('change', async e => {
   if (!e.target.classList?.contains('sheetimport')) return;
-  const { kind, partner } = e.target.dataset;
+  const { kind, partner, into } = e.target.dataset;
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
   try {
     toast('reading the sheet…');
     const sheet = await ms.parseMuseSheet(f);
+    if (into) return finishImport(kind, sheet, into, partner);
     const pool = kind === 'characters' ? store.all('characters').filter(c => !partner || c.partnerId === partner) : store.all('muses');
     const match = pool.find(m => (m.name || '').trim().toLowerCase() === sheet.name.trim().toLowerCase());
     if (!match) return finishImport(kind, sheet, null, partner);
