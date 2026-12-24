@@ -8,6 +8,8 @@ const PROFILE = [
   ['subtitle', 'subtitle bar', 'e.g. the believer'],
   ['summary', 'short summary', 'a paragraph for the muses list ("who they are" for a partner\'s character)'],
   ['personality', 'personality', 'paragraphs separated by a blank line'],
+  ['bioSubtitle', 'biography subtitle', 'e.g. everyone has a story.'],
+  ['bio', 'biography', 'paragraphs separated by a blank line'],
   ['likes', 'likes', 'one per line'],
   ['dislikes', 'dislikes', 'one per line'],
   ['fears', 'fears', 'one per line'],
@@ -16,8 +18,6 @@ const PROFILE = [
   ['flaws', 'flaws', 'one per line'],
   ['goals', 'goals', 'one per line or a paragraph'],
   ['secrets', 'secrets', 'one per line or a paragraph'],
-  ['bioSubtitle', 'biography subtitle', 'e.g. everyone has a story.'],
-  ['bio', 'biography', 'paragraphs separated by a blank line'],
   ['versesSubtitle', 'verses subtitle', 'e.g. other lives, other hauntings.']
 ];
 const STATS = ['name', 'age', 'dob', 'nationality', 'species', 'gender', 'occupation', 'height', 'hair', 'eyes', 'faceclaim'];

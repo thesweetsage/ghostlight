@@ -111,11 +111,11 @@ const PROFILE_TOP = [
 const PROFILE_REST = [
   { key: 'stats', label: 'stats', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a stat' },
   { key: 'personality', label: 'personality', type: 'area', big: 1 },
-  ...PAIRS.flat().map(k => ({ key: k, label: k + ' (one per line)', type: 'area', half: 1 })),
   { key: 'bioSubtitle', label: 'biography subtitle', half: 1 },
   { key: 'versesSubtitle', label: 'verses subtitle', half: 1 },
   { key: 'bio', label: 'biography', type: 'area', big: 1 },
-  { key: 'extras', label: 'custom sections (e.g. superhero persona); add pictures on the page', type: 'rows', cols: [{ key: 'title', label: 'section title' }, { key: 'text', label: 'text', type: 'area' }], addLabel: '+ add a custom section' },
+  { key: 'extras', label: 'custom sections (e.g. superhero persona)', type: 'rows', cols: [{ key: 'title', label: 'section title' }, { key: 'text', label: 'text', type: 'area' }], addLabel: '+ add a custom section' },
+  ...PAIRS.flat().map(k => ({ key: k, label: k + ' (one per line)', type: 'area', half: 1 })),
   { key: 'verses', label: 'verses & aus', type: 'rows', cols: [{ key: 'name', label: 'verse name' }, { key: 'text', label: 'description', type: 'area' }], addLabel: '+ add a verse' },
   { key: 'hcs', label: 'HCs', type: 'rows', cols: [{ key: 'text', label: 'HC', type: 'area' }], addLabel: '+ add an HC' },
   { key: 'playlists', label: 'playlists', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'url', label: 'spotify or youtube link', type: 'url' }], addLabel: '+ add a playlist' },
@@ -494,10 +494,11 @@ function profileView(kind, x, mine) {
   blocks.forEach(b => { if (b.compact) run.push(b.html); else { flushRun(); extras += b.html; } });
   flushRun();
   const samples = x.samples || [];
-  return `${top}${pairs}
+  return `${top}
     ${show(x.bio) ? sec('biography', x.bioSubtitle || 'everyone has a story.', x.bio ? `<div class="cols just">${paras(x.bio)}</div>` : '<p class="empty">no biography yet.</p>', 'biography') : ''}
     ${extras}
     ${mine ? `<div>${editOnly('extras', (x.extras || []).length ? 'edit custom sections' : '+ add a custom section')}</div>` : ''}
+    ${pairs}
     ${show((x.verses || []).length) ? sec('verses & aus.', x.versesSubtitle, (x.verses || []).length ? `<div class="grid2">${x.verses.map(v => `<div class="verse just"><span class="chip">${esc(v.name)}.</span> ${esc(v.text)}</div>`).join('')}</div>` : '<p class="empty">no verses yet.</p>', 'verses') : ''}
     <div class="row">
       ${show((x.hcs || []).some(h => h.text)) ? sec('HCs.', 'the little truths.', hcs(kind, x), 'hcs') : ''}
