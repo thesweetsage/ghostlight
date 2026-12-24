@@ -136,6 +136,8 @@ const SCHEMA = {
     { key: 'turn', label: 'whose turn (ooc)', type: 'select', options: TURN_OPTS, half: 1 },
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
     { key: 'flag', label: "unsure it's a good fit", type: 'check' },
+    { key: 'aboutFacts', label: 'about them: quick facts', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a fact' },
+    { key: 'about', label: 'about them: anything else (one per line shows as a list)', type: 'area' },
     { key: 'prefs', label: 'their preferences', type: 'area' },
     { key: 'notes', label: "things we've discussed", type: 'area', big: 1 }
   ],
@@ -251,6 +253,7 @@ function openEditor(kind, id, { only, preset } = {}) {
   const existing = id ? store.get(kind, id) : null;
   const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), createdAt: Date.now(), ...(preset || {}) };
   if (existing && kind === 'partners') Object.assign(item, turnOf(existing)); // show the shared turn
+  if (kind === 'partners' && !(item.aboutFacts || []).length) item.aboutFacts = ['pronouns', 'age', 'where / timezone', 'job', 'pets'].map(k => ({ k, v: '' }));
   if (!existing && kind === 'threads' && !item.stage) item.stage = 'plotting';
   if (!existing && kind === 'partners' && !item.stage) item.stage = 'getting to know';
   if (!existing && kind === 'plots' && !item.status) item.status = 'wanted';
@@ -263,7 +266,7 @@ function openEditor(kind, id, { only, preset } = {}) {
   fields.forEach(f => { if (f.half) halves.push(fieldHtml(f, item)); else { flush(); body += fieldHtml(f, item); } });
   flush();
 
-  const title = only ? (only.includes(',') ? 'edit profile' : SCHEMA[kind].find(f => f.key === only)?.label || 'edit') : `${existing ? 'edit' : 'new'} ${NOUN[kind]}`;
+  const title = only ? (only.includes(',') ? (only.startsWith('aboutFacts') ? 'about them' : 'edit profile') : SCHEMA[kind].find(f => f.key === only)?.label || 'edit') : `${existing ? 'edit' : 'new'} ${NOUN[kind]}`;
   const dlg = $('#ed');
   dlg.innerHTML = `<form class="ed" id="edform" novalidate>
     <h2 class="t">${esc(title)}${existing ? ` <span style="font-size:.7em">· ${esc(existing.name || relName(existing))}</span>` : ''}</h2>
@@ -288,6 +291,7 @@ async function collect() {
         rw.querySelectorAll('[data-c]').forEach(el => (o[el.dataset.c] = el.value.trim()));
         const files = rw.querySelector('[data-rowfiles]')?.files || [];
         if (files.length) { o.images = o.images || []; for (const file of files) o.images.push(await store.addImage(file)); }
+        if (fd.key === 'aboutFacts' && !o.v) continue;
         if (Object.values(o).some(v => Array.isArray(v) ? v.length : v)) rows.push(o);
       }
       item[fd.key] = rows;
@@ -543,6 +547,14 @@ function quick(kind, x) {
     <button class="btn" type="button" data-act="theyreplied" data-kind="${kind}" data-id="${esc(x.id)}">they replied</button>`;
 }
 
+function aboutThem(p) {
+  const facts = (p.aboutFacts || []).filter(f => f.v);
+  const body = facts.length || p.about
+    ? `<div class="row" style="gap:20px">${facts.length ? `<ul class="facts" style="list-style:none;margin:0;padding:0;flex:1 1 260px">${facts.map(f => `<li><span class="chip">${esc(f.k)}:</span> ${esc(f.v)}</li>`).join('')}</ul>` : ''}${p.about ? `<div class="just" style="flex:2 1 320px">${listy(p.about)}</div>` : ''}</div>`
+    : '<p class="empty">nothing noted yet: their job, age, pets, timezone, anything you learn about them.</p>';
+  return sec('about them.', 'who they are, offline.', body + `<button class="add" type="button" data-edit="partners" data-id="${esc(p.id)}" data-only="aboutFacts,about" style="margin-top:12px">${facts.length || p.about ? 'edit about them' : '+ add about them'}</button>`);
+}
+
 function vPartner(id) {
   const p = store.get('partners', id);
   if (!p) return notFound();
@@ -555,12 +567,13 @@ function vPartner(id) {
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
       ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
     </div>
-    ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'threads:' + t.id)], { link: 'partners:' + id }))}
     ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
+    ${aboutThem(p)}
     <div class="row">
       ${sec('their preferences.', 'likes, limits, length.', (p.prefs ? `<div class="just">${paras(p.prefs)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="prefs">${p.prefs ? 'edit' : '+ add preferences'}</button>`)}
       ${sec("things we've discussed.", 'ooc notes.', (p.notes ? `<div class="just">${paras(p.notes)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="notes">${p.notes ? 'edit' : '+ add a note'}</button>`)}
-    </div>`;
+    </div>
+    ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'threads:' + t.id)], { link: 'partners:' + id }))}`;
 }
 
 function vCharacter(id) {
