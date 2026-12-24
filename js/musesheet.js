@@ -30,6 +30,8 @@ const LISTS = {
   samples: { tab: 'writing samples', cols: [['title', 'title', 26], ['link', 'document link (optional)', 40], ['text', 'sample text (optional)', 90]] }
 };
 
+const fileName = n => String(n || 'character').replace(/[^\p{L}\p{N} _-]+/gu, '').trim() || 'character';
+
 let loading = null;
 function loadExcel() {
   if (window.ExcelJS) return Promise.resolve(window.ExcelJS);
@@ -55,7 +57,8 @@ function header(ws, labels) {
 }
 const wrap = col => { col.alignment = { wrapText: true, vertical: 'top' }; };
 
-export async function downloadTemplate() {
+// With a muse or partner's character, the sheet comes filled in.
+export async function downloadTemplate(item = null) {
   const X = await loadExcel();
   const wb = new X.Workbook();
   wb.creator = 'ghostlight';
@@ -82,19 +85,26 @@ export async function downloadTemplate() {
   prof.getColumn(2).width = 100; wrap(prof.getColumn(2));
   prof.getColumn(3).width = 36;
   prof.getColumn(4).hidden = true;
-  PROFILE.forEach(([key, label, note], i) => { const r = prof.getRow(i + 2); r.getCell(1).value = label; r.getCell(3).value = note; r.getCell(4).value = key; });
+  PROFILE.forEach(([key, label, note], i) => {
+    const r = prof.getRow(i + 2);
+    r.getCell(1).value = label; r.getCell(3).value = note; r.getCell(4).value = key;
+    const v = item && (key === 'summary' ? item.summary || item.description : item[key]);
+    if (v) r.getCell(2).value = v;
+  });
 
   Object.entries(LISTS).forEach(([key, def]) => {
     const ws = wb.addWorksheet(def.tab);
     header(ws, def.cols.map(c => c[1]));
     def.cols.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; wrap(ws.getColumn(i + 1)); });
-    if (key === 'stats') STATS.forEach((s, i) => { ws.getRow(i + 2).getCell(1).value = s; });
+    const rows = item ? (item[key] || []).map(r => typeof r === 'string' ? { text: r } : r) : [];
+    if (rows.length) rows.forEach((r, i) => def.cols.forEach(([k], j) => { if (r[k]) ws.getRow(i + 2).getCell(j + 1).value = r[k]; }));
+    else if (key === 'stats') STATS.forEach((s, i) => { ws.getRow(i + 2).getCell(1).value = s; });
   });
 
   const buf = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-  a.download = 'ghostlight muse sheet.xlsx';
+  a.download = item ? `${fileName(item.name)} character sheet.xlsx` : 'ghostlight muse sheet.xlsx';
   document.body.appendChild(a);
   a.click();
   a.remove();

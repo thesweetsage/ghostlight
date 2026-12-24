@@ -114,7 +114,7 @@ export function readView(t) {
 
 // ---------- downloads ----------
 let docxLoading = null;
-function loadDocx() {
+export function loadDocx() {
   if (window.docx) return Promise.resolve(window.docx);
   if (!docxLoading) docxLoading = new Promise((res, rej) => {
     const s = document.createElement('script');

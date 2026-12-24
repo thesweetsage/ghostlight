@@ -230,3 +230,10 @@ a.btn { display: inline-flex; align-items: center; }
 .ul li { margin-bottom: 4px; }
 .ul li::marker { color: var(--red); }
 .row > .stats:not(:has(ul)) { flex: 0 0 auto; }
+@media print {
+  .add, .btn, .x, .tabs, iframe { display: none !important; }
+  .sheet .stats .noimg { display: none; }
+  .sheet h2.t, .sheet .sub { break-after: avoid; }
+  .ul li::marker { color: #791613; }
+  .chip.ghost { border: 0; }
+}

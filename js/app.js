@@ -3,6 +3,7 @@ import * as sync from './sync.js';
 import { seed } from './seed.js';
 import * as tr from './transcript.js';
 import * as ms from './musesheet.js';
+import * as sd from './sheetdoc.js';
 
 // ---------- constants ----------
 const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
@@ -513,6 +514,22 @@ function profileView(kind, x, mine) {
     ${mine ? '' : `<div class="head">${(x.moodboard || []).length ? '' : `<button class="add" type="button" data-act="mood" data-kind="${kind}" data-id="${esc(id)}">+ start a mood board</button>`}${(x.hcs || []).some(h => h.text) ? '' : editOnly('hcs', '+ add an HC')}${(x.playlists || []).length ? '' : editOnly('playlists', '+ add a playlist')}${editOnly('extras', '+ add a custom section')}</div>`}`;
 }
 
+const downloadBar = (kind, id) => `<div class="head noprint" style="margin-top:12px"><span class="lbl">download sheet:</span>
+  <button class="add" type="button" data-act="sheetxlsx" data-kind="${kind}" data-id="${esc(id)}">excel</button>
+  <button class="add" type="button" data-act="sheetdocx" data-kind="${kind}" data-id="${esc(id)}">word</button>
+  <button class="add" type="button" data-act="sheetpdf" data-kind="${kind}" data-id="${esc(id)}">pdf</button></div>`;
+
+function vSheet(kind, id, q) {
+  const x = store.get(kind, id);
+  if (!x || !['muses', 'characters'].includes(kind)) return notFound();
+  if (q.get('print')) setTimeout(() => { window.print(); history.replaceState(null, '', `#/sheet/${kind}/${encodeURIComponent(id)}`); }, 800);
+  const owner = kind === 'characters' && store.get('partners', x.partnerId);
+  return `<div class="noprint head"><a class="back grow" href="${href(kind, id)}">‹ back to ${esc(x.name)}</a><button class="btn" type="button" data-act="sheetpdf" data-kind="${kind}" data-id="${esc(id)}">save as pdf</button></div>
+    <section class="sheet"><h1 class="t">${esc(x.name)}.</h1><div class="sub">${esc([x.title, x.subtitle].filter(Boolean).join(' · ') || (owner ? owner.name + "'s muse." : '') || '\u00a0')}</div>
+    ${kind === 'muses' && x.summary ? `<div class="just">${paras(x.summary)}</div>` : ''}</section>
+    <div class="sheet">${profileView(kind, x, false)}</div>`;
+}
+
 const PROFILE_KEYS = 'name,title,subtitle,portrait,summary,description,stats,personality,' + PAIRS.flat().join(',') + ',bioSubtitle,versesSubtitle,bio,extras,verses';
 
 function vMuse(id) {
@@ -524,7 +541,8 @@ function vMuse(id) {
   return `<a class="back" href="#/muses">‹ all muses</a>
     <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>${editBtn('muses', id, 'edit profile', PROFILE_KEYS.replace(',description', ''))}</div>
     <div class="sub">${esc(m.subtitle || m.name)}</div>
-    <nav class="tabs" aria-label="On this page">${tabs.map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${esc(l)}</a>`).join('')}</nav></section>
+    ${downloadBar('muses', id)}
+    <nav class="tabs" aria-label="On this page" style="margin-top:12px">${tabs.map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${esc(l)}</a>`).join('')}</nav></section>
     ${profileView('muses', m, true)}
     ${sec('relationships.', 'pairings and aus.', (rels.length ? rels.map(r => { const c = store.get('characters', r.characterId); const p = c && store.get('partners', c.partnerId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(c?.portrait, '', c?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc([r.au, p ? p.name + "'s " + (c?.name || '') : ''].filter(Boolean).join(' · '))}</div></div></a>`; }).join('') : '<p class="empty">no pairings yet.</p>') + newBtn('relationships', '+ new relationship', { museId: id }), 'relationships')}
     ${threads.length ? sec('threads.', 'where they are right now.', `<div class="list">${threads.map(threadRow).join('')}</div>`) : ''}
@@ -587,7 +605,7 @@ function vCharacter(id) {
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(c.partnerId || '')}" accept=".xlsx" hidden></label>
       ${editBtn('characters', id, 'edit profile')}</div>
     <div class="sub">${esc(c.subtitle || (c.title ? c.name : '') || (p ? p.name + "'s muse." : "a partner's muse."))}</div>
-    ${c.title || c.subtitle ? `<p class="muted">${esc(c.name)}${p ? ` · ${esc(p.name)}'s muse` : ''}</p>` : ''}</section>
+    ${c.title || c.subtitle ? `<p class="muted">${esc(c.name)}${p ? ` · ${esc(p.name)}'s muse` : ''}</p>` : ''}${downloadBar('characters', id)}</section>
     ${profileView('characters', c, false)}
     ${c.notes ? sec('my notes.', '', `<div class="just">${paras(c.notes)}</div>`) : ''}
     ${sec('paired with.', 'my muses opposite them.', rels.map(r => { const m = store.get('muses', r.museId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(m?.portrait, '', m?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc(r.au || '')}</div></div></a>`; }).join('') + newBtn('relationships', '+ pair with one of my muses', { characterId: id }))}
@@ -783,7 +801,7 @@ function vSettings() {
 function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
 
 // ---------- router ----------
-const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread', 'read']], ['#/settings', 'vi. settings', ['settings']]];
+const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship', 'sheet']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread', 'read']], ['#/settings', 'vi. settings', ['settings']]];
 
 function parse() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -795,7 +813,7 @@ function parse() {
 let lastKey = '';
 function render() {
   const { page, id, anchor, q } = parse();
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), read: () => vRead(id, q), settings: vSettings };
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), read: () => vRead(id, q), sheet: () => vSheet(id, anchor, q), settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -805,7 +823,7 @@ function render() {
   hydrate(main);
   const name = main.querySelector('h1')?.textContent || 'ghostlight';
   document.title = `${name} · ghostlight`;
-  if (anchor) document.getElementById(anchor)?.scrollIntoView();
+  if (anchor && page !== 'sheet') document.getElementById(anchor)?.scrollIntoView();
   else if (keepScroll) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
   if (page === 'settings') { paintSync(); sync.preload(); }
@@ -922,6 +940,9 @@ document.addEventListener('click', async e => {
     x.extras[Number(a.dataset.i)].images.splice(Number(a.dataset.j), 1);
     await store.save(kind, x);
   }
+  if (act === 'sheetxlsx') { try { await ms.downloadTemplate(store.get(kind, id)); } catch (err) { toast(err.message); } }
+  if (act === 'sheetdocx') { toast('making the word file…'); try { await sd.downloadSheetDocx(kind, store.get(kind, id)); } catch (err) { toast(err.message); } }
+  if (act === 'sheetpdf') location.hash = `#/sheet/${kind}/${encodeURIComponent(id)}?print=1`;
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
   if (act === 'delpost' || act === 'postup' || act === 'postdown') {
