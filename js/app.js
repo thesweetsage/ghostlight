@@ -243,7 +243,8 @@ function rowHtml(f, r = {}) {
     return `<label>${lab}<input type="${type}" data-c="${c.key}" value="${esc(v)}"></label>`;
   }).join('');
   const keep = f.key === 'extras' && r.images?.length ? ` data-keep='${esc(JSON.stringify({ images: r.images }))}'` : '';
-  return `<div class="rw"${keep}>${cells}<button type="button" class="x" data-act="rmrow" aria-label="Remove this row" style="grid-column:-2;grid-row:1">×</button></div>`;
+  const pics = f.key === 'extras' ? `<label style="grid-column:1/-2"><span>pictures (optional)${r.images?.length ? ` · ${r.images.length} already added, remove them on the page` : ''}</span><input type="file" accept="image/*" multiple data-rowfiles="1"></label>` : '';
+  return `<div class="rw"${keep}>${cells}${pics}<button type="button" class="x" data-act="rmrow" aria-label="Remove this row" style="grid-column:-2;grid-row:1">×</button></div>`;
 }
 
 function openEditor(kind, id, { only, preset } = {}) {
@@ -281,11 +282,15 @@ async function collect() {
   const f = $('#edform');
   for (const fd of fields) {
     if (fd.type === 'rows') {
-      item[fd.key] = [...f.querySelectorAll(`[data-rows="${fd.key}"] > .rw`)].map(rw => {
+      const rows = [];
+      for (const rw of f.querySelectorAll(`[data-rows="${fd.key}"] > .rw`)) {
         const o = rw.dataset.keep ? JSON.parse(rw.dataset.keep) : {};
         rw.querySelectorAll('[data-c]').forEach(el => (o[el.dataset.c] = el.value.trim()));
-        return o;
-      }).filter(o => Object.values(o).some(Boolean));
+        const files = rw.querySelector('[data-rowfiles]')?.files || [];
+        if (files.length) { o.images = o.images || []; for (const file of files) o.images.push(await store.addImage(file)); }
+        if (Object.values(o).some(v => Array.isArray(v) ? v.length : v)) rows.push(o);
+      }
+      item[fd.key] = rows;
     } else if (fd.type === 'multi') {
       item[fd.key] = [...f.querySelectorAll(`[data-multi="${fd.key}"] input:checked`)].map(i => i.value);
     } else if (fd.type === 'image') {
@@ -461,6 +466,7 @@ const listy = t => {
   return lines.length > 1 && lines.every(l => l.length < 160) ? `<ul class="ul">${lines.map(l => `<li>${esc(l.replace(/^[-•*]\s*/, ''))}</li>`).join('')}</ul>` : paras(t);
 };
 function gallery(kind, x, i) {
+  if (!(x.extras[i].images || []).length) return '';
   const imgs = (x.extras[i].images || []).map((id, j) => `<figure>${pic(id, '', x.extras[i].title || 'picture')}<button class="x" type="button" aria-label="Remove picture" data-act="unextra" data-kind="${kind}" data-id="${esc(x.id)}" data-i="${i}" data-j="${j}">×</button></figure>`).join('');
   return `<div class="mood" style="margin-top:12px">${imgs}<button class="add" type="button" data-act="extraimg" data-kind="${kind}" data-id="${esc(x.id)}" data-i="${i}">+ add pictures</button></div>`;
 }
@@ -476,7 +482,17 @@ function profileView(kind, x, mine) {
       <div class="just">${kind === 'characters' && x.description ? paras(x.description) : ''}${paras(x.personality) || (mine ? '<p class="empty">no personality written yet.</p>' : '')}</div>
     </section>` : '';
   const pairs = PAIRS.filter(([a, b]) => x[a] || x[b]).map(([a, b]) => `<div class="row">${[a, b].map(k => x[k] ? sec(k + '.', '', `<div class="just">${listy(x[k])}</div>`) : '<div></div>').join('')}</div>`).join('');
-  const extras = (x.extras || []).map((e, i) => e.title || e.text || (e.images || []).length ? sec((e.title || 'untitled') + '.', '', `<div class="just">${paras(e.text)}</div>${gallery(kind, x, i)}`, 'extra-' + i) : '').join('');
+  // custom sections: short or list-like ones sit side by side, long ones run full width
+  const blocks = (x.extras || []).map((e, i) => {
+    if (!(e.title || e.text || (e.images || []).length)) return null;
+    const lines = String(e.text || '').split('\n').map(s => s.trim()).filter(Boolean);
+    const compact = !(e.images || []).length && (lines.length > 1 ? lines.every(l => l.length < 160) : (e.text || '').length < 320);
+    return { compact, html: sec((e.title || 'untitled') + '.', '', `<div class="just">${listy(e.text)}</div>${gallery(kind, x, i)}`, 'extra-' + i) };
+  }).filter(Boolean);
+  let extras = '', run = [];
+  const flushRun = () => { if (run.length) extras += `<div class="grid2">${run.join('')}</div>`; run = []; };
+  blocks.forEach(b => { if (b.compact) run.push(b.html); else { flushRun(); extras += b.html; } });
+  flushRun();
   const samples = x.samples || [];
   return `${top}${pairs}
     ${show(x.bio) ? sec('biography', x.bioSubtitle || 'everyone has a story.', x.bio ? `<div class="cols just">${paras(x.bio)}</div>` : '<p class="empty">no biography yet.</p>', 'biography') : ''}
