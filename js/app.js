@@ -101,22 +101,32 @@ function hcs(kind, item) {
 }
 
 // ---------- the editor ----------
+// One character sheet for my muses and partners' characters alike.
+const PAIRS = [['likes', 'dislikes'], ['fears', 'habits'], ['strengths', 'flaws'], ['goals', 'secrets']];
+const PROFILE_TOP = [
+  { key: 'title', label: 'page title (e.g. the ghost hunter)', half: 1 },
+  { key: 'subtitle', label: 'subtitle bar (e.g. the believer)', half: 1 },
+  { key: 'portrait', label: 'portrait', type: 'image' }
+];
+const PROFILE_REST = [
+  { key: 'stats', label: 'stats', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a stat' },
+  { key: 'personality', label: 'personality', type: 'area', big: 1 },
+  ...PAIRS.flat().map(k => ({ key: k, label: k + ' (one per line)', type: 'area', half: 1 })),
+  { key: 'bioSubtitle', label: 'biography subtitle', half: 1 },
+  { key: 'versesSubtitle', label: 'verses subtitle', half: 1 },
+  { key: 'bio', label: 'biography', type: 'area', big: 1 },
+  { key: 'extras', label: 'custom sections (e.g. superhero persona); add pictures on the page', type: 'rows', cols: [{ key: 'title', label: 'section title' }, { key: 'text', label: 'text', type: 'area' }], addLabel: '+ add a custom section' },
+  { key: 'verses', label: 'verses & aus', type: 'rows', cols: [{ key: 'name', label: 'verse name' }, { key: 'text', label: 'description', type: 'area' }], addLabel: '+ add a verse' },
+  { key: 'hcs', label: 'HCs', type: 'rows', cols: [{ key: 'text', label: 'HC', type: 'area' }], addLabel: '+ add an HC' },
+  { key: 'playlists', label: 'playlists', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'url', label: 'spotify or youtube link', type: 'url' }], addLabel: '+ add a playlist' },
+  { key: 'samples', label: 'writing samples', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'link', label: 'document link (optional)', type: 'url' }, { key: 'text', label: 'sample text (optional)', type: 'area' }], addLabel: '+ add a sample' }
+];
 const SCHEMA = {
   muses: [
     { key: 'name', label: 'name', req: 1 },
-    { key: 'title', label: 'page title (e.g. the ghost hunter)', half: 1 },
-    { key: 'subtitle', label: 'subtitle bar (e.g. the believer)', half: 1 },
-    { key: 'portrait', label: 'portrait', type: 'image' },
+    ...PROFILE_TOP,
     { key: 'summary', label: 'short summary (shown on the muses list)', type: 'area' },
-    { key: 'stats', label: 'stats', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a stat' },
-    { key: 'personality', label: 'personality', type: 'area', big: 1 },
-    { key: 'bioSubtitle', label: 'biography subtitle', half: 1 },
-    { key: 'versesSubtitle', label: 'verses subtitle', half: 1 },
-    { key: 'bio', label: 'biography', type: 'area', big: 1 },
-    { key: 'verses', label: 'verses & aus', type: 'rows', cols: [{ key: 'name', label: 'verse name' }, { key: 'text', label: 'description', type: 'area' }], addLabel: '+ add a verse' },
-    { key: 'hcs', label: 'HCs', type: 'rows', cols: [{ key: 'text', label: 'HC', type: 'area' }], addLabel: '+ add an HC' },
-    { key: 'playlists', label: 'playlists', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'url', label: 'spotify or youtube link', type: 'url' }], addLabel: '+ add a playlist' },
-    { key: 'samples', label: 'writing samples', type: 'rows', cols: [{ key: 'title', label: 'title' }, { key: 'link', label: 'document link (optional)', type: 'url' }, { key: 'text', label: 'sample text (optional)', type: 'area' }], addLabel: '+ add a sample' }
+    ...PROFILE_REST
   ],
   partners: [
     { key: 'name', label: 'name', req: 1 },
@@ -132,9 +142,10 @@ const SCHEMA = {
   characters: [
     { key: 'name', label: 'name', req: 1 },
     { key: 'partnerId', label: 'whose muse', type: 'select', options: () => opts('partners') },
-    { key: 'portrait', label: 'portrait', type: 'image' },
-    { key: 'description', label: 'who they are', type: 'area', big: 1 },
-    { key: 'notes', label: 'notes', type: 'area' }
+    ...PROFILE_TOP,
+    { key: 'description', label: 'who they are, in short', type: 'area' },
+    ...PROFILE_REST,
+    { key: 'notes', label: 'my notes', type: 'area' }
   ],
   relationships: [
     { key: 'museId', label: 'my muse', type: 'select', options: () => opts('muses'), half: 1 },
@@ -231,7 +242,8 @@ function rowHtml(f, r = {}) {
     const type = c.type === 'url' ? 'url' : c.type === 'date' ? 'date' : 'text';
     return `<label>${lab}<input type="${type}" data-c="${c.key}" value="${esc(v)}"></label>`;
   }).join('');
-  return `<div class="rw">${cells}<button type="button" class="x" data-act="rmrow" aria-label="Remove this row" style="grid-column:-2;grid-row:1">×</button></div>`;
+  const keep = f.key === 'extras' && r.images?.length ? ` data-keep='${esc(JSON.stringify({ images: r.images }))}'` : '';
+  return `<div class="rw"${keep}>${cells}<button type="button" class="x" data-act="rmrow" aria-label="Remove this row" style="grid-column:-2;grid-row:1">×</button></div>`;
 }
 
 function openEditor(kind, id, { only, preset } = {}) {
@@ -270,7 +282,7 @@ async function collect() {
   for (const fd of fields) {
     if (fd.type === 'rows') {
       item[fd.key] = [...f.querySelectorAll(`[data-rows="${fd.key}"] > .rw`)].map(rw => {
-        const o = {};
+        const o = rw.dataset.keep ? JSON.parse(rw.dataset.keep) : {};
         rw.querySelectorAll('[data-c]').forEach(el => (o[el.dataset.c] = el.value.trim()));
         return o;
       }).filter(o => Object.values(o).some(Boolean));
@@ -433,7 +445,7 @@ function vMuses() {
   const muses = store.all('muses');
   return `<section><div class="head"><div class="grow"><h1 class="t">muses.</h1></div>
       <button class="add" type="button" data-act="sheettemplate">download blank sheet</button>
-      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import a muse sheet<input type="file" id="museimport" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import a muse sheet<input type="file" class="sheetimport" data-kind="muses" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
       ${newBtn('muses', '+ new muse')}</div><div class="sub">every one of my ocs.</div>
     <div class="grid2">${muses.map(m => `<a class="card" href="${href('muses', m.id)}" style="flex-direction:row;align-items:flex-start;gap:14px">
       ${pic(m.portrait, '', m.name)}<div style="display:flex;flex-direction:column;gap:6px">
@@ -443,28 +455,56 @@ function vMuses() {
     <style>.card > img, .card > .noimg { flex: 0 0 110px; width: 110px; height: 140px; object-fit: cover; border: 5px solid var(--red); background: #1e1e1e; }</style>`;
 }
 
+// list-ish text (one item per line) shows as a list, prose as paragraphs
+const listy = t => {
+  const lines = String(t || '').split('\n').map(s => s.trim()).filter(Boolean);
+  return lines.length > 1 && lines.every(l => l.length < 160) ? `<ul class="ul">${lines.map(l => `<li>${esc(l.replace(/^[-•*]\s*/, ''))}</li>`).join('')}</ul>` : paras(t);
+};
+function gallery(kind, x, i) {
+  const imgs = (x.extras[i].images || []).map((id, j) => `<figure>${pic(id, '', x.extras[i].title || 'picture')}<button class="x" type="button" aria-label="Remove picture" data-act="unextra" data-kind="${kind}" data-id="${esc(x.id)}" data-i="${i}" data-j="${j}">×</button></figure>`).join('');
+  return `<div class="mood" style="margin-top:12px">${imgs}<button class="add" type="button" data-act="extraimg" data-kind="${kind}" data-id="${esc(x.id)}" data-i="${i}">+ add pictures</button></div>`;
+}
+// Everything from the stats down. My muses show empty sections with an
+// add button; partners' characters only show what has been filled in.
+function profileView(kind, x, mine) {
+  const id = x.id;
+  const editOnly = (key, label) => `<button class="add" type="button" data-edit="${kind}" data-id="${esc(id)}" data-only="${key}">${esc(label)}</button>`;
+  const show = has => mine || has;
+  const stats = (x.stats || []).filter(s => s.k || s.v);
+  const top = (x.portrait || stats.length || x.personality || x.description || mine) ? `<section id="info" class="row">
+      <div class="stats">${pic(x.portrait, 'portrait', x.name + "'s portrait")}${stats.length ? `<ul>${stats.map(s => `<li><span class="chip">${esc(s.k)}:</span>${esc(s.v)}</li>`).join('')}</ul>` : ''}</div>
+      <div class="just">${kind === 'characters' && x.description ? paras(x.description) : ''}${paras(x.personality) || (mine ? '<p class="empty">no personality written yet.</p>' : '')}</div>
+    </section>` : '';
+  const pairs = PAIRS.filter(([a, b]) => x[a] || x[b]).map(([a, b]) => `<div class="row">${[a, b].map(k => x[k] ? sec(k + '.', '', `<div class="just">${listy(x[k])}</div>`) : '<div></div>').join('')}</div>`).join('');
+  const extras = (x.extras || []).map((e, i) => e.title || e.text || (e.images || []).length ? sec((e.title || 'untitled') + '.', '', `<div class="just">${paras(e.text)}</div>${gallery(kind, x, i)}`, 'extra-' + i) : '').join('');
+  const samples = x.samples || [];
+  return `${top}${pairs}
+    ${show(x.bio) ? sec('biography', x.bioSubtitle || 'everyone has a story.', x.bio ? `<div class="cols just">${paras(x.bio)}</div>` : '<p class="empty">no biography yet.</p>', 'biography') : ''}
+    ${extras}
+    ${mine ? `<div>${editOnly('extras', (x.extras || []).length ? 'edit custom sections' : '+ add a custom section')}</div>` : ''}
+    ${show((x.verses || []).length) ? sec('verses & aus.', x.versesSubtitle, (x.verses || []).length ? `<div class="grid2">${x.verses.map(v => `<div class="verse just"><span class="chip">${esc(v.name)}.</span> ${esc(v.text)}</div>`).join('')}</div>` : '<p class="empty">no verses yet.</p>', 'verses') : ''}
+    <div class="row">
+      ${show((x.hcs || []).some(h => h.text)) ? sec('HCs.', 'the little truths.', hcs(kind, x), 'hcs') : ''}
+      ${show((x.playlists || []).length) ? sec('playlists.', 'the soundtrack.', (playlists(x.playlists) || '<p class="empty">paste a spotify or youtube link and it plays right here.</p>') + editOnly('playlists', (x.playlists || []).length ? 'edit playlists' : '+ add a playlist'), 'playlists') : ''}
+    </div>
+    ${show((x.moodboard || []).length) ? sec('mood board.', '', moodboard(kind, x), 'moodboard') : ''}
+    ${show(samples.length) ? sec('writing samples.', 'in their voice.', (samples.length ? samples.map(s => `<div class="verse">${s.title ? `<h3 class="t">${esc(s.title)}</h3>` : ''}${s.link ? `<p><a class="keep" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">open the document ›</a></p>` : ''}${s.text ? `<div class="keep just" style="text-transform:none">${paras(s.text)}</div>` : ''}</div>`).join('') : '<p class="empty">paste a sample here, or link the document it lives in.</p>') + editOnly('samples', samples.length ? 'edit samples' : '+ add a sample'), 'writing') : ''}
+    ${mine ? '' : `<div class="head">${(x.moodboard || []).length ? '' : `<button class="add" type="button" data-act="mood" data-kind="${kind}" data-id="${esc(id)}">+ start a mood board</button>`}${(x.hcs || []).some(h => h.text) ? '' : editOnly('hcs', '+ add an HC')}${(x.playlists || []).length ? '' : editOnly('playlists', '+ add a playlist')}${editOnly('extras', '+ add a custom section')}</div>`}`;
+}
+
+const PROFILE_KEYS = 'name,title,subtitle,portrait,summary,description,stats,personality,' + PAIRS.flat().join(',') + ',bioSubtitle,versesSubtitle,bio,extras,verses';
+
 function vMuse(id) {
   const m = store.get('muses', id);
   if (!m) return notFound();
   const rels = relsOfMuse(id);
   const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
-  const samples = m.samples || [];
+  const tabs = [['info', 'info.'], ['biography', 'biography.'], ...(m.extras || []).map((e, i) => ['extra-' + i, (e.title || 'untitled') + '.']), ['verses', 'verses.'], ['hcs', 'HCs.'], ['playlists', 'playlists.'], ['moodboard', 'mood board.'], ['writing', 'writing.'], ['relationships', 'relationships.']];
   return `<a class="back" href="#/muses">‹ all muses</a>
-    <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>${editBtn('muses', id, 'edit profile', 'name,title,subtitle,portrait,summary,stats,personality,bioSubtitle,versesSubtitle,bio,verses')}</div>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>${editBtn('muses', id, 'edit profile', PROFILE_KEYS.replace(',description', ''))}</div>
     <div class="sub">${esc(m.subtitle || m.name)}</div>
-    <nav class="tabs" aria-label="On this page">${[['info', 'info.'], ['biography', 'biography.'], ['verses', 'verses.'], ['hcs', 'HCs.'], ['playlists', 'playlists.'], ['moodboard', 'mood board.'], ['writing', 'writing.'], ['relationships', 'relationships.']].map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${l}</a>`).join('')}</nav></section>
-    <section id="info" class="row">
-      <div class="stats">${pic(m.portrait, 'portrait', m.name + "'s portrait")}<ul>${(m.stats || []).filter(s => s.k || s.v).map(s => `<li><span class="chip">${esc(s.k)}:</span>${esc(s.v)}</li>`).join('')}</ul></div>
-      <div class="just">${paras(m.personality) || '<p class="empty">no personality written yet.</p>'}</div>
-    </section>
-    ${sec('biography', m.bioSubtitle || 'everyone has a story.', m.bio ? `<div class="cols just">${paras(m.bio)}</div>` : '<p class="empty">no biography yet.</p>', 'biography')}
-    ${sec('verses & aus.', m.versesSubtitle, (m.verses || []).length ? `<div class="grid2">${m.verses.map(v => `<div class="verse just"><span class="chip">${esc(v.name)}.</span> ${esc(v.text)}</div>`).join('')}</div>` : '<p class="empty">no verses yet.</p>', 'verses')}
-    <div class="row">
-      ${sec('HCs.', 'the little truths.', hcs('muses', m), 'hcs')}
-      ${sec('playlists.', 'the soundtrack.', (playlists(m.playlists) || '<p class="empty">paste a spotify or youtube link and it plays right here.</p>') + `<button class="add" type="button" data-edit="muses" data-id="${esc(id)}" data-only="playlists">${(m.playlists || []).length ? 'edit playlists' : '+ add a playlist'}</button>`, 'playlists')}
-    </div>
-    ${sec('mood board.', '', moodboard('muses', m), 'moodboard')}
-    ${sec('writing samples.', 'in their voice.', (samples.length ? samples.map(s => `<div class="verse">${s.title ? `<h3 class="t">${esc(s.title)}</h3>` : ''}${s.link ? `<p><a class="keep" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">open the document ›</a></p>` : ''}${s.text ? `<div class="keep just" style="text-transform:none">${paras(s.text)}</div>` : ''}</div>`).join('') : '<p class="empty">paste a sample here, or link the document it lives in.</p>') + `<button class="add" type="button" data-edit="muses" data-id="${esc(id)}" data-only="samples">${samples.length ? 'edit samples' : '+ add a sample'}</button>`, 'writing')}
+    <nav class="tabs" aria-label="On this page">${tabs.map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${esc(l)}</a>`).join('')}</nav></section>
+    ${profileView('muses', m, true)}
     ${sec('relationships.', 'pairings and aus.', (rels.length ? rels.map(r => { const c = store.get('characters', r.characterId); const p = c && store.get('partners', c.partnerId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(c?.portrait, '', c?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc([r.au, p ? p.name + "'s " + (c?.name || '') : ''].filter(Boolean).join(' · '))}</div></div></a>`; }).join('') : '<p class="empty">no pairings yet.</p>') + newBtn('relationships', '+ new relationship', { museId: id }), 'relationships')}
     ${threads.length ? sec('threads.', 'where they are right now.', `<div class="list">${threads.map(threadRow).join('')}</div>`) : ''}
     <div><button class="btn del" type="button" data-edit="muses" data-id="${esc(id)}">edit everything / delete</button></div>`;
@@ -495,7 +535,7 @@ function vPartner(id) {
     <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
     <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
     <div class="row">
-      ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + newBtn('characters', '+ add a muse of theirs', { partnerId: id }))}
+      ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
       ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
     </div>
     ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'threads:' + t.id)], { link: 'partners:' + id }))}
@@ -513,9 +553,13 @@ function vCharacter(id) {
   const rels = relsOfChar(id);
   const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
   return `<a class="back" href="${p ? href('partners', p.id) : '#/partners'}">‹ ${p ? esc(p.name) : 'partners'}</a>
-    <section><div class="head"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${editBtn('characters', id)}</div><div class="sub">${p ? esc(p.name) + "'s muse." : 'a partner\'s muse.'}</div>
-    <div class="row"><div class="stats" style="flex:0 1 auto">${pic(c.portrait, 'portrait', c.name)}</div>
-    <div class="just">${paras(c.description) || '<p class="empty">no description yet.</p>'}${c.notes ? `<h3 class="t" style="margin-top:14px">notes.</h3>${paras(c.notes)}` : ''}</div></div></section>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(c.title || c.name)}${c.title ? '' : '.'}</h1></div>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(c.partnerId || '')}" accept=".xlsx" hidden></label>
+      ${editBtn('characters', id, 'edit profile')}</div>
+    <div class="sub">${esc(c.subtitle || (c.title ? c.name : '') || (p ? p.name + "'s muse." : "a partner's muse."))}</div>
+    ${c.title || c.subtitle ? `<p class="muted">${esc(c.name)}${p ? ` · ${esc(p.name)}'s muse` : ''}</p>` : ''}</section>
+    ${profileView('characters', c, false)}
+    ${c.notes ? sec('my notes.', '', `<div class="just">${paras(c.notes)}</div>`) : ''}
     ${sec('paired with.', 'my muses opposite them.', rels.map(r => { const m = store.get('muses', r.museId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(m?.portrait, '', m?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc(r.au || '')}</div></div></a>`; }).join('') + newBtn('relationships', '+ pair with one of my muses', { characterId: id }))}
     ${sec('threads.', 'where they are.', threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>')}`;
 }
@@ -829,9 +873,24 @@ document.addEventListener('click', async e => {
   }
   if (act === 'sheettemplate') { try { await ms.downloadTemplate(); } catch (err) { toast(err.message); } }
   if (act === 'importnew' || act === 'importupdate') {
-    const { muse } = pendingImport; pendingImport = null;
+    const { kind: k, sheet, partner } = pendingImport; pendingImport = null;
     $('#ed').close();
-    await finishImport(muse, act === 'importupdate' ? a.dataset.id : null);
+    await finishImport(k, sheet, act === 'importupdate' ? a.dataset.id : null, partner);
+  }
+  if (act === 'extraimg') {
+    const files = await pickFiles();
+    if (!files.length) return;
+    toast('adding ' + files.length + ' picture' + (files.length > 1 ? 's' : '') + '…');
+    const x = structuredClone(store.get(kind, id));
+    const ex = x.extras[Number(a.dataset.i)];
+    ex.images = ex.images || [];
+    for (const f of files) ex.images.push(await store.addImage(f));
+    await store.save(kind, x);
+  }
+  if (act === 'unextra') {
+    const x = structuredClone(store.get(kind, id));
+    x.extras[Number(a.dataset.i)].images.splice(Number(a.dataset.j), 1);
+    await store.save(kind, x);
   }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
@@ -867,38 +926,42 @@ document.addEventListener('submit', async e => {
   catch (err) { toast(err.message); }
 });
 
-// ---------- muse sheet import ----------
+// ---------- character sheet import (my muses and partners' characters) ----------
 let pendingImport = null;
-async function finishImport(muse, intoId) {
+async function finishImport(kind, sheet, intoId, partnerId) {
   let item;
+  if (kind === 'characters' && sheet.summary) { sheet.description = sheet.description || sheet.summary; delete sheet.summary; }
   if (intoId) {
     // update: fill in what the sheet has, keep pictures and anything it leaves empty
-    item = structuredClone(store.get('muses', intoId));
-    Object.entries(muse).forEach(([k, v]) => { if (Array.isArray(v) ? v.length : v) item[k] = v; });
+    item = structuredClone(store.get(kind, intoId));
+    Object.entries(sheet).forEach(([k, v]) => { if (Array.isArray(v) ? v.length : v) item[k] = v; });
   } else {
-    item = { id: store.uid('muse'), createdAt: Date.now(), portrait: '', moodboard: [], stats: [], verses: [], hcs: [], playlists: [], samples: [], ...muse };
+    item = { id: store.uid(PREFIX[kind]), createdAt: Date.now(), portrait: '', moodboard: [], stats: [], verses: [], hcs: [], playlists: [], samples: [], extras: [], ...sheet };
+    if (kind === 'characters') item.partnerId = partnerId || '';
   }
   item.hcs = (item.hcs || []).map(h => typeof h === 'string' ? { text: h } : h);
-  await store.save('muses', item);
-  location.hash = href('muses', item.id);
-  toast(intoId ? 'muse updated from the sheet' : 'muse added');
+  await store.save(kind, item);
+  location.hash = href(kind, item.id);
+  toast(intoId ? 'updated from the sheet' : 'added from the sheet');
 }
 
 document.addEventListener('change', async e => {
-  if (e.target.id !== 'museimport') return;
+  if (!e.target.classList?.contains('sheetimport')) return;
+  const { kind, partner } = e.target.dataset;
   const f = e.target.files[0];
   e.target.value = '';
   if (!f) return;
   try {
     toast('reading the sheet…');
-    const muse = await ms.parseMuseSheet(f);
-    const match = store.all('muses').find(m => (m.name || '').trim().toLowerCase() === muse.name.trim().toLowerCase());
-    if (!match) return finishImport(muse, null);
-    pendingImport = { muse };
+    const sheet = await ms.parseMuseSheet(f);
+    const pool = kind === 'characters' ? store.all('characters').filter(c => !partner || c.partnerId === partner) : store.all('muses');
+    const match = pool.find(m => (m.name || '').trim().toLowerCase() === sheet.name.trim().toLowerCase());
+    if (!match) return finishImport(kind, sheet, null, partner);
+    pendingImport = { kind, sheet, partner };
     const dlg = $('#ed');
     dlg.innerHTML = `<div class="ed"><h2 class="t">${esc(match.name)} is already here.</h2>
-      <p>update the existing muse with this sheet, or add it as a new one?</p>
-      <p class="muted">updating fills in everything the sheet has and keeps the portrait, mood board and anything the sheet leaves empty.</p>
+      <p>update the existing one with this sheet, or add it as a new character?</p>
+      <p class="muted">updating fills in everything the sheet has and keeps the portrait, mood board, pictures and anything the sheet leaves empty.</p>
       <div class="foot"><div><button type="button" class="btn" data-act="cancel">cancel</button></div>
       <div><button type="button" class="btn" data-act="importnew">add as new</button><button type="button" class="btn solid" data-act="importupdate" data-id="${esc(match.id)}">update ${esc(match.name.split(' ')[0])}</button></div></div></div>`;
     dlg.showModal();

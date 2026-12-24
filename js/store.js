@@ -155,6 +155,7 @@ export function usedImageIds() {
   ['muses', 'characters', 'relationships'].forEach(k => all(k).forEach(x => {
     add(x.portrait);
     (x.moodboard || []).forEach(add);
+    (x.extras || []).forEach(e => (e.images || []).forEach(add));
   }));
   return ids;
 }

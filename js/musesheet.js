@@ -1,4 +1,4 @@
-// Muse sheets: a blank Excel template to fill in, and importing a filled
+// Character sheets for muses and partners' characters: a blank Excel template to fill in, and importing a filled
 // one as a muse. Tabs: how to fill, profile, stats, verses, HCs,
 // playlists, writing samples.
 
@@ -6,8 +6,16 @@ const PROFILE = [
   ['name', 'name', 'the muse\'s full name (required)'],
   ['title', 'page title', 'e.g. the ghost hunter'],
   ['subtitle', 'subtitle bar', 'e.g. the believer'],
-  ['summary', 'short summary', 'a paragraph for the muses list'],
+  ['summary', 'short summary', 'a paragraph for the muses list ("who they are" for a partner\'s character)'],
   ['personality', 'personality', 'paragraphs separated by a blank line'],
+  ['likes', 'likes', 'one per line'],
+  ['dislikes', 'dislikes', 'one per line'],
+  ['fears', 'fears', 'one per line'],
+  ['habits', 'habits', 'one per line'],
+  ['strengths', 'strengths', 'one per line'],
+  ['flaws', 'flaws', 'one per line'],
+  ['goals', 'goals', 'one per line or a paragraph'],
+  ['secrets', 'secrets', 'one per line or a paragraph'],
   ['bioSubtitle', 'biography subtitle', 'e.g. everyone has a story.'],
   ['bio', 'biography', 'paragraphs separated by a blank line'],
   ['versesSubtitle', 'verses subtitle', 'e.g. other lives, other hauntings.']
@@ -15,6 +23,7 @@ const PROFILE = [
 const STATS = ['name', 'age', 'dob', 'nationality', 'species', 'gender', 'occupation', 'height', 'hair', 'eyes', 'faceclaim'];
 const LISTS = {
   stats: { tab: 'stats', cols: [['k', 'label', 18], ['v', 'value', 60]] },
+  extras: { tab: 'custom sections', cols: [['title', 'section title', 26], ['text', 'text', 100]] },
   verses: { tab: 'verses', cols: [['name', 'verse name', 22], ['text', 'description', 90]] },
   hcs: { tab: 'HCs', cols: [['text', 'HC', 110]] },
   playlists: { tab: 'playlists', cols: [['title', 'title', 30], ['url', 'spotify or youtube link', 70]] },
@@ -60,9 +69,10 @@ export async function downloadTemplate() {
     'fill in each tab, then on the muses page click "import a muse sheet" and choose this file.',
     'profile: one value per row in column B. only the name is required. leave anything you don\'t have yet empty.',
     'stats: one row per stat. the usual labels are already there; add or remove rows as you like.',
-    'verses, HCs, playlists, writing samples: one row each. add as many rows as you need.',
+    'custom sections (e.g. a superhero persona), verses, HCs, playlists, writing samples: one row each. add as many rows as you need.',
+    'this sheet works for my muses and for partners\' characters. anything left empty simply doesn\'t show.',
     'long text: start a new paragraph with a blank line (alt+enter twice in excel).',
-    'pictures (portrait and mood board) are added in the app after importing.',
+    'pictures (portrait, mood board, custom section pictures) are added in the app after importing.',
     'don\'t rename the tabs or the first row of each tab.'
   ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; if (i === 0) c.font = { bold: true, size: 14 }; });
 

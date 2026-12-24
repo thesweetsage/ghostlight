@@ -226,3 +226,7 @@ a.btn { display: inline-flex; align-items: center; }
 .todo.overdue .tick { border-color: #f0a0a8; }
 .todo.done .ttext { text-decoration: line-through; color: var(--faint); }
 .todo.done .tick { background: var(--red); }
+.ul { margin: 0 0 12px; padding-left: 18px; list-style: square; }
+.ul li { margin-bottom: 4px; }
+.ul li::marker { color: var(--red); }
+.row > .stats:not(:has(ul)) { flex: 0 0 auto; }
