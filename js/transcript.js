@@ -69,7 +69,11 @@ export function preview(text, max = 120) {
 }
 
 // ---------- names ----------
-export function speakers(t) {
+// A thread's pairing and partner live on its tale.
+const base = x => (x && x.taleId && store.get('tales', x.taleId)) || x;
+const ROMAN = n => { const r = [['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]; let o = ''; r.forEach(([k, v]) => { while (n >= v) { o += k; n -= v; } }); return o; };
+export function speakers(x) {
+  const t = base(x);
   const r = t.relationshipId && store.get('relationships', t.relationshipId);
   const m = r && store.get('muses', r.museId);
   const c = r && store.get('characters', r.characterId);
@@ -88,15 +92,32 @@ export function niceDate(s) {
   return new Date(y, m - 1, d).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function meta(t) {
+function meta(x) {
+  const t = base(x);
   const p = t.partnerId && store.get('partners', t.partnerId);
   const r = t.relationshipId && store.get('relationships', t.relationshipId);
   const pl = t.plotId && store.get('plots', t.plotId);
   const sp = speakers(t);
-  return [p ? `with ${p.name}` : '', r ? `${sp.me} × ${sp.them}` : '', r?.au || '', pl ? pl.name : '', t.platform || ''].filter(Boolean).join(' · ');
+  return [x !== t ? t.name : '', p ? `with ${p.name}` : '', r ? `${sp.me} × ${sp.them}` : '', r?.au || '', pl ? pl.name : '', t.platform || ''].filter(Boolean).join(' · ');
 }
 
-// ---------- the read-it-all view ----------
+// ---------- the read-it-all views ----------
+const postsHtml = (sp, posts) => posts.length ? posts.map((p, i) => `<section class="dpost">
+        <div class="dhead"><span class="chip${p.who === 'them' ? ' ghost' : ''}">${esc(p.who === 'them' ? sp.them : sp.me)}</span><span class="muted">${esc(niceDate(p.date))}</span><span class="muted">#${i + 1}</span></div>
+        <div class="ptext">${toHtml(p.text)}</div></section>`).join('') : '<p class="empty">no posts yet.</p>';
+
+export function readTaleView(t, chapters) {
+  const sp = speakers(t);
+  return `<div class="noprint head"><a class="back grow" href="#/tale/${encodeURIComponent(t.id)}">‹ back to the tale</a>
+      <button class="btn" type="button" data-act="taledocx" data-id="${esc(t.id)}">download word</button>
+      <button class="btn" type="button" data-act="talepdf" data-id="${esc(t.id)}">download pdf</button></div>
+    <article class="doc">
+      <h1 class="t">${esc(t.name)}.</h1>
+      <div class="sub">${esc(meta(t)) || '&nbsp;'}</div>
+      ${chapters.map((c, i) => `<section class="dchapter"><h2 class="t">${ROMAN(i + 1)}. ${esc(c.name)}.</h2>${c.description ? `<p class="muted">${esc(c.description)}</p>` : ''}${postsHtml(sp, c.posts || [])}</section>`).join('') || '<p class="empty">no threads yet.</p>'}
+    </article>`;
+}
+
 export function readView(t) {
   const sp = speakers(t);
   const posts = t.posts || [];
@@ -106,9 +127,7 @@ export function readView(t) {
     <article class="doc">
       <h1 class="t">${esc(t.name)}.</h1>
       <div class="sub">${esc(meta(t)) || '&nbsp;'}</div>
-      ${posts.length ? posts.map((p, i) => `<section class="dpost">
-        <div class="dhead"><span class="chip${p.who === 'them' ? ' ghost' : ''}">${esc(p.who === 'them' ? sp.them : sp.me)}</span><span class="muted">${esc(niceDate(p.date))}</span><span class="muted">#${i + 1}</span></div>
-        <div class="ptext">${toHtml(p.text)}</div></section>`).join('') : '<p class="empty">no posts yet.</p>'}
+      ${postsHtml(sp, posts)}
     </article>`;
 }
 
@@ -128,15 +147,9 @@ export function loadDocx() {
 
 const fileName = t => (t.name || 'thread').replace(/[^\p{L}\p{N} _-]+/gu, '').trim().replace(/\s+/g, ' ') || 'thread';
 
-export async function downloadDocx(t) {
-  const D = await loadDocx();
-  const sp = speakers(t);
-  const RED = '791613';
-  const kids = [
-    new D.Paragraph({ heading: D.HeadingLevel.TITLE, children: [new D.TextRun({ text: t.name || 'thread', font: 'Georgia' })] }),
-    new D.Paragraph({ spacing: { after: 300 }, children: [new D.TextRun({ text: meta(t), italics: true, color: '666666' })] })
-  ];
-  (t.posts || []).forEach((p, i) => {
+const RED = '791613';
+function addPosts(D, kids, sp, posts) {
+  posts.forEach((p, i) => {
     kids.push(new D.Paragraph({
       spacing: { before: 360, after: 120 },
       border: { bottom: { color: RED, style: D.BorderStyle.SINGLE, size: 6, space: 4 } },
@@ -151,6 +164,32 @@ export async function downloadDocx(t) {
       children: par.runs.map(r => new D.TextRun({ text: r.t, bold: !!r.b, italics: !!r.i || par.quote, strike: !!r.s, underline: r.u ? {} : undefined }))
     })));
   });
+}
+const header = (D, t) => [
+  new D.Paragraph({ heading: D.HeadingLevel.TITLE, children: [new D.TextRun({ text: t.name || 'thread', font: 'Georgia' })] }),
+  new D.Paragraph({ spacing: { after: 300 }, children: [new D.TextRun({ text: meta(t), italics: true, color: '666666' })] })
+];
+
+export async function downloadDocx(t) {
+  const D = await loadDocx();
+  const kids = header(D, t);
+  addPosts(D, kids, speakers(t), t.posts || []);
+  await save(D, t, kids);
+}
+
+export async function downloadTaleDocx(t, chapters) {
+  const D = await loadDocx();
+  const sp = speakers(t);
+  const kids = header(D, t);
+  chapters.forEach((c, i) => {
+    kids.push(new D.Paragraph({ heading: D.HeadingLevel.HEADING_1, pageBreakBefore: i > 0, spacing: { before: 240, after: 80 }, children: [new D.TextRun({ text: `${ROMAN(i + 1)}. ${c.name || 'thread'}`, font: 'Georgia', color: RED })] }));
+    if (c.description) kids.push(new D.Paragraph({ spacing: { after: 160 }, children: [new D.TextRun({ text: c.description, italics: true, color: '666666' })] }));
+    addPosts(D, kids, sp, c.posts || []);
+  });
+  await save(D, t, kids);
+}
+
+async function save(D, t, kids) {
   const doc = new D.Document({
     creator: 'ghostlight',
     title: t.name || 'thread',

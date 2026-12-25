@@ -237,3 +237,12 @@ a.btn { display: inline-flex; align-items: center; }
   .ul li::marker { color: #791613; }
   .chip.ghost { border: 0; }
 }
+
+/* tales: threads as chapters */
+.chapters { list-style: none; margin: 0; padding: 0 0 0 18px; border-left: 2px solid var(--red); display: flex; flex-direction: column; gap: 10px; }
+.ch { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 16px; align-items: center; border: 3px double var(--red); padding: 12px 16px; color: var(--ink); }
+.ch:hover { background: rgba(121, 22, 19, .18); color: var(--ink); }
+.ch .num { font: 32px/1 Lobster, cursive; color: var(--white); text-shadow: 2px 2px 8px #000; text-transform: none; text-align: center; }
+@media (max-width: 600px) { .ch { grid-template-columns: 44px minmax(0, 1fr); } .ch > :last-child { grid-column: 2; text-align: left !important; } .ch .num { font-size: 24px; } }
+.dchapter { margin-top: 30px; }
+@media print { .dchapter + .dchapter { break-before: page; } }

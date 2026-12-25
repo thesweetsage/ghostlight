@@ -7,13 +7,13 @@ import * as sd from './sheetdoc.js';
 
 // ---------- constants ----------
 const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
-const THREAD_STAGES = ['getting to know', 'plotting', 'character creation', 'starter', 'active', 'on hiatus', 'finished'];
+const TALE_STAGES = ['getting to know', 'plotting', 'character creation', 'starter', 'active', 'on hiatus', 'finished'];
 const PLOT_STATUS = ['wanted', 'in progress', 'finished', 'shelved'];
 const TURNS = { me: 'i owe a reply', them: 'waiting on them', ooc: 'chatting ooc', '': 'turn not set' };
 const TURN_OPTS = Object.entries(TURNS).map(([v, l]) => ({ v, l }));
-const PREFIX = { todos: 'todo', muses: 'muse', partners: 'partner', characters: 'char', relationships: 'rel', plots: 'plot', threads: 'thread' };
-const ROUTE = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
-const NOUN = { todos: 'to-do', muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', threads: 'thread' };
+const PREFIX = { todos: 'todo', muses: 'muse', partners: 'partner', characters: 'char', relationships: 'rel', plots: 'plot', tales: 'tale', threads: 'thread' };
+const ROUTE = { muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', tales: 'tale', threads: 'thread' };
+const NOUN = { todos: 'to-do', muses: 'muse', partners: 'partner', characters: 'character', relationships: 'relationship', plots: 'plot', tales: 'tale', threads: 'thread' };
 
 // ---------- helpers ----------
 const $ = s => document.querySelector(s);
@@ -51,13 +51,15 @@ const relName = r => {
   return `${m ? m.name.split(' ')[0] : '?'} × ${c ? c.name.split(' ')[0] : '?'}`;
 };
 const charsOf = pid => store.all('characters').filter(c => c.partnerId === pid);
-const threadsOf = pid => store.all('threads').filter(t => t.partnerId === pid);
+const talesOf = pid => store.all('tales').filter(t => t.partnerId === pid);
 const relsOfMuse = mid => store.all('relationships').filter(r => r.museId === mid);
 const relsOfChar = cid => store.all('relationships').filter(r => r.characterId === cid);
-const threadsOfRel = rid => store.all('threads').filter(t => t.relationshipId === rid);
+// a tale's threads, in the order they were written
+const chaptersOf = tid => store.all('threads').filter(c => c.taleId === tid).sort((a, b) => (a.order ?? a.createdAt ?? 0) - (b.order ?? b.createdAt ?? 0));
+const talesOfRel = rid => store.all('tales').filter(t => t.relationshipId === rid);
 const partnersOfPlot = p => {
   const ids = new Set(p.partnerIds || []);
-  store.all('threads').forEach(t => { if (t.plotId === p.id && t.partnerId) ids.add(t.partnerId); });
+  store.all('tales').forEach(t => { if (t.plotId === p.id && t.partnerId) ids.add(t.partnerId); });
   store.all('relationships').forEach(r => { if (r.plotId === p.id) { const c = store.get('characters', r.characterId); if (c?.partnerId) ids.add(c.partnerId); } });
   return [...ids].map(id => store.get('partners', id)).filter(Boolean);
 };
@@ -167,25 +169,31 @@ const SCHEMA = {
     { key: 'partnerIds', label: 'plotting it with', type: 'multi', options: () => opts('partners') },
     { key: 'text', label: 'the idea', type: 'area', big: 1 }
   ],
-  threads: [
-    { key: 'name', label: 'thread name', req: 1 },
+  tales: [
+    { key: 'name', label: 'tale name', req: 1 },
     { key: 'partnerId', label: 'partner', type: 'select', options: () => opts('partners'), half: 1 },
     { key: 'relationshipId', label: 'pairing', type: 'select', options: () => store.all('relationships').map(r => ({ v: r.id, l: relName(r) + (r.au ? ` · ${r.au}` : '') })), half: 1 },
     { key: 'plotId', label: 'plot', type: 'select', options: () => opts('plots'), half: 1 },
     { key: 'platform', label: 'platform', half: 1, list: ['Discord', 'Tumblr'] },
-    { key: 'stage', label: 'stage', type: 'select', options: THREAD_STAGES, half: 1 },
+    { key: 'stage', label: 'stage', type: 'select', options: TALE_STAGES, half: 1 },
     { key: 'turn', label: 'whose turn', type: 'select', options: TURN_OPTS, half: 1 },
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
-    { key: 'link', label: 'where the thread lives (link)', type: 'url', half: 1 },
-    { key: 'description', label: "what it's about", type: 'area' },
+    { key: 'link', label: 'where it lives (link)', type: 'url', half: 1 },
+    { key: 'description', label: 'what the tale is about', type: 'area' },
     { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 }
+  ],
+  threads: [
+    { key: 'name', label: 'thread name', req: 1 },
+    { key: 'taleId', label: 'part of the tale', type: 'select', options: () => opts('tales'), half: 1 },
+    { key: 'link', label: 'where it lives (link)', type: 'url', half: 1 },
+    { key: 'description', label: 'what happens in it (a line or two)', type: 'area' }
   ]
 };
 SCHEMA.todos = [
   { key: 'name', label: 'what needs doing', req: 1 },
   { key: 'link', label: 'for (optional)', type: 'select', half: 1, options: () => [{ v: '', l: 'nothing in particular' },
     ...store.all('partners').map(p => ({ v: 'partners:' + p.id, l: 'partner: ' + p.name })),
-    ...store.all('threads').map(t => ({ v: 'threads:' + t.id, l: 'thread: ' + t.name })),
+    ...store.all('tales').map(t => ({ v: 'tales:' + t.id, l: 'tale: ' + t.name })),
     ...store.all('muses').map(m => ({ v: 'muses:' + m.id, l: 'muse: ' + m.name }))] },
   { key: 'due', label: 'due (optional)', type: 'date', half: 1 },
   { key: 'notes', label: 'notes (optional)', type: 'area' }
@@ -255,7 +263,8 @@ function openEditor(kind, id, { only, preset } = {}) {
   const item = existing ? structuredClone(existing) : { id: store.uid(PREFIX[kind]), createdAt: Date.now(), ...(preset || {}) };
   if (existing && kind === 'partners') Object.assign(item, turnOf(existing)); // show the shared turn
   if (kind === 'partners' && !(item.aboutFacts || []).length) item.aboutFacts = ['pronouns', 'age', 'where / timezone', 'job', 'pets'].map(k => ({ k, v: '' }));
-  if (!existing && kind === 'threads' && !item.stage) item.stage = 'plotting';
+  if (!existing && kind === 'tales' && !item.stage) item.stage = 'plotting';
+  if (!existing && kind === 'threads') item.posts = [];
   if (!existing && kind === 'partners' && !item.stage) item.stage = 'getting to know';
   if (!existing && kind === 'plots' && !item.status) item.status = 'wanted';
   if (!existing && kind === 'muses' && !item.stats) item.stats = ['name', 'age', 'dob', 'nationality', 'species', 'gender', 'occupation', 'height', 'hair', 'eyes', 'faceclaim'].map(k => ({ k, v: '' }));
@@ -324,6 +333,7 @@ document.addEventListener('submit', async e => {
     toast('give it a name first');
     return;
   }
+  if (kind === 'threads' && !editing.only && !$('#edform').querySelector('[data-key="taleId"]').value) { toast('pick the tale it belongs to'); return; }
   if (kind === 'relationships' && !editing.only) {
     const f = $('#edform');
     if (!f.querySelector('[data-key="museId"]').value || !f.querySelector('[data-key="characterId"]').value) { toast('pick both characters'); return; }
@@ -332,7 +342,7 @@ document.addEventListener('submit', async e => {
   const prevTurn = before && kind === 'partners' ? turnOf(before).turn : before?.turn;
   const item = await collect();
   const wasNew = editing.isNew;
-  if ((kind === 'partners' || kind === 'threads') && (item.turn || '') !== (prevTurn || '')) item.turnAt = Date.now();
+  if ((kind === 'partners' || kind === 'tales') && (item.turn || '') !== (prevTurn || '')) item.turnAt = Date.now();
   await store.save(kind, item);
   await matchTurns(kind, item, prevTurn);
   $('#ed').close();
@@ -357,28 +367,28 @@ document.addEventListener('change', e => {
 
 // ---------- views ----------
 function partnerRow(p) {
-  const n = threadsOf(p.id).length;
+  const n = talesOf(p.id).length;
   return `<a class="item" href="${href('partners', p.id)}">
     <span class="nm">${esc(p.name)}</span>
     <span class="meta">${esc([p.handle !== p.name ? p.handle : '', p.platform].filter(Boolean).join(' · '))}</span>
-    <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} thread${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
+    <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
     <span>${turnChip(turnOf(p).turn)}</span></a>`;
 }
-function threadRow(t) {
+function taleRow(t) {
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId);
-  return `<a class="item" href="${href('threads', t.id)}">
+  return `<a class="item" href="${href('tales', t.id)}">
     <span class="nm">${esc(t.name)}</span>
     <span class="meta">${esc([p?.name, r ? relName(r) : ''].filter(Boolean).join(' · '))}</span>
-    <span class="meta">${esc(t.stage || '')}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
+    <span class="meta">${esc(t.stage || '')} · ${chaptersOf(t.id).length} thread${chaptersOf(t.id).length === 1 ? '' : 's'}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
     <span>${turnChip(t.turn)}</span></a>`;
 }
 // Partners and their threads share one "whose turn": a partner with open
 // threads follows them (any reply owed means you owe), otherwise their own.
-const openThreads = pid => threadsOf(pid).filter(t => t.stage !== 'finished' && t.stage !== 'on hiatus');
+const openTales = pid => talesOf(pid).filter(t => t.stage !== 'finished' && t.stage !== 'on hiatus');
 // Whichever was set most recently wins, so older entries that drifted apart line up.
 const turnTime = x => x.turnAt || x.updatedAt || 0;
 function turnOf(p) {
-  const ts = openThreads(p.id);
+  const ts = openTales(p.id);
   if (!ts.length) return { turn: p.turn || '', last: p.last || '' };
   if (p.turn && turnTime(p) > Math.max(...ts.map(turnTime))) return { turn: p.turn, last: p.last || '' };
   const turn = ['me', 'them', 'ooc'].find(v => ts.some(t => t.turn === v)) || '';
@@ -388,15 +398,15 @@ function turnOf(p) {
 // After a thread changes, bring its partner in line; after a partner's
 // turn changes, carry it to their open threads.
 async function matchTurns(kind, item, prevTurn) {
-  if (kind === 'threads' && item.partnerId) {
+  if (kind === 'tales' && item.partnerId) {
     const p = store.get('partners', item.partnerId);
     if (!p) return;
     const d = turnOf(p);
     if (d.turn !== (p.turn || '') || d.last !== (p.last || '')) await store.save('partners', { ...structuredClone(p), turn: d.turn, last: d.last, turnAt: Date.now() });
   }
   if (kind === 'partners' && (item.turn || '') !== (prevTurn || '')) {
-    for (const t of openThreads(item.id)) {
-      if ((t.turn || '') !== (item.turn || '')) await store.save('threads', { ...structuredClone(t), turn: item.turn, last: item.last || t.last, turnAt: Date.now() });
+    for (const t of openTales(item.id)) {
+      if ((t.turn || '') !== (item.turn || '')) await store.save('tales', { ...structuredClone(t), turn: item.turn, last: item.last || t.last, turnAt: Date.now() });
     }
   }
 }
@@ -435,8 +445,8 @@ function todoSection() {
 function vDashboard() {
   const owe = turnItems('me'), wait = turnItems('them');
   const plotting = store.all('partners').filter(p => p.stage === 'plotting').length;
-  const active = store.all('threads').filter(t => t.stage === 'active').length;
-  const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active threads', '#/threads?stage=active']];
+  const active = store.all('tales').filter(t => t.stage === 'active').length;
+  const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active tales', '#/tales?stage=active']];
   const muses = store.all('muses');
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
   return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
@@ -536,7 +546,7 @@ function vMuse(id) {
   const m = store.get('muses', id);
   if (!m) return notFound();
   const rels = relsOfMuse(id);
-  const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
+  const threads = store.all('tales').filter(t => rels.some(r => r.id === t.relationshipId));
   const tabs = [['info', 'info.'], ['biography', 'biography.'], ...(m.extras || []).map((e, i) => ['extra-' + i, (e.title || 'untitled') + '.']), ['verses', 'verses.'], ['hcs', 'HCs.'], ['playlists', 'playlists.'], ['moodboard', 'mood board.'], ['writing', 'writing.'], ['relationships', 'relationships.']];
   return `<a class="back" href="#/muses">‹ all muses</a>
     <section><div class="head"><div class="grow"><h1 class="t">${esc(m.title || m.name)}</h1></div>
@@ -547,7 +557,7 @@ function vMuse(id) {
     <nav class="tabs" aria-label="On this page" style="margin-top:12px">${tabs.map(([a, l]) => `<a class="tab" href="#/muse/${esc(id)}/${a}">${esc(l)}</a>`).join('')}</nav></section>
     ${profileView('muses', m, true)}
     ${sec('relationships.', 'pairings and aus.', (rels.length ? rels.map(r => { const c = store.get('characters', r.characterId); const p = c && store.get('partners', c.partnerId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(c?.portrait, '', c?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc([r.au, p ? p.name + "'s " + (c?.name || '') : ''].filter(Boolean).join(' · '))}</div></div></a>`; }).join('') : '<p class="empty">no pairings yet.</p>') + newBtn('relationships', '+ new relationship', { museId: id }), 'relationships')}
-    ${threads.length ? sec('threads.', 'where they are right now.', `<div class="list">${threads.map(threadRow).join('')}</div>`) : ''}
+    ${threads.length ? sec('tales.', 'where they are right now.', `<div class="list">${threads.map(taleRow).join('')}</div>`) : ''}
     <div><button class="btn del" type="button" data-edit="muses" data-id="${esc(id)}">edit everything / delete</button></div>`;
 }
 
@@ -578,14 +588,14 @@ function aboutThem(p) {
 function vPartner(id) {
   const p = store.get('partners', id);
   if (!p) return notFound();
-  const chars = charsOf(id), threads = threadsOf(id);
+  const chars = charsOf(id), threads = talesOf(id);
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
   return `<a class="back" href="#/partners">‹ all partners</a>
     <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
     <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
-      ${sec('threads.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread', { partnerId: id, platform: p.platform || '' }))}
+      ${sec('tales.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
     </div>
     ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
     ${aboutThem(p)}
@@ -593,7 +603,7 @@ function vPartner(id) {
       ${sec('their preferences.', 'likes, limits, length.', (p.prefs ? `<div class="just">${paras(p.prefs)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="prefs">${p.prefs ? 'edit' : '+ add preferences'}</button>`)}
       ${sec("things we've discussed.", 'ooc notes.', (p.notes ? `<div class="just">${paras(p.notes)}</div>` : '<p class="empty">nothing noted yet.</p>') + `<button class="add" type="button" data-edit="partners" data-id="${esc(id)}" data-only="notes">${p.notes ? 'edit' : '+ add a note'}</button>`)}
     </div>
-    ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'threads:' + t.id)], { link: 'partners:' + id }))}`;
+    ${sec('to do.', 'for ' + p.name + '.', todosFor(['partners:' + id, ...threads.map(t => 'tales:' + t.id)], { link: 'partners:' + id }))}`;
 }
 
 function vCharacter(id) {
@@ -601,7 +611,7 @@ function vCharacter(id) {
   if (!c) return notFound();
   const p = store.get('partners', c.partnerId);
   const rels = relsOfChar(id);
-  const threads = store.all('threads').filter(t => rels.some(r => r.id === t.relationshipId));
+  const threads = store.all('tales').filter(t => rels.some(r => r.id === t.relationshipId));
   return `<a class="back" href="${p ? href('partners', p.id) : '#/partners'}">‹ ${p ? esc(p.name) : 'partners'}</a>
     <section><div class="head"><div class="grow"><h1 class="t">${esc(c.title || c.name)}${c.title ? '' : '.'}</h1></div>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">update from a sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(c.partnerId || '')}" data-into="${esc(id)}" accept=".xlsx" hidden></label>
@@ -611,7 +621,7 @@ function vCharacter(id) {
     ${profileView('characters', c, false)}
     ${c.notes ? sec('my notes.', '', `<div class="just">${paras(c.notes)}</div>`) : ''}
     ${sec('paired with.', 'my muses opposite them.', rels.map(r => { const m = store.get('muses', r.museId); return `<a class="mini" href="${href('relationships', r.id)}">${pic(m?.portrait, '', m?.name || '?')}<div><span class="t">${esc(relName(r))}.</span><div>${esc(r.au || '')}</div></div></a>`; }).join('') + newBtn('relationships', '+ pair with one of my muses', { characterId: id }))}
-    ${sec('threads.', 'where they are.', threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>')}`;
+    ${sec('tales.', 'where they are.', threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>')}`;
 }
 
 function vRelationship(id) {
@@ -619,7 +629,7 @@ function vRelationship(id) {
   if (!r) return notFound();
   const m = store.get('muses', r.museId), c = store.get('characters', r.characterId);
   const p = c && store.get('partners', c.partnerId);
-  const threads = threadsOfRel(id);
+  const threads = talesOfRel(id);
   return `<a class="back" href="${m ? href('muses', m.id) + '/relationships' : '#/muses'}">‹ back to ${esc(m?.name.split(' ')[0] || 'muses')}</a>
     <section class="pair">
       <a href="${m ? href('muses', m.id) : '#/muses'}">${pic(m?.portrait, '', m?.name || 'my muse')}<span class="t" style="font-size:24px">${esc(m?.name.split(' ')[0] || '?')}.</span><span class="chip">my muse</span></a>
@@ -632,12 +642,12 @@ function vRelationship(id) {
       <div><span class="chip">plot:</span> ${r.plotId ? link('plots', r.plotId, store.get('plots', r.plotId)?.name || '') : '<span class="muted">none</span>'}</div>
       <div><span class="chip">with:</span> ${p ? link('partners', p.id, p.name) : '<span class="muted">nobody</span>'}</div>
       <div><span class="chip">dynamic:</span> ${esc(r.dynamic || '')}</div>
-      <div><span class="chip">threads:</span> ${threads.map(t => link('threads', t.id, t.name)).join(', ') || '<span class="muted">none</span>'}</div>
+      <div><span class="chip">tales:</span> ${threads.map(t => link('tales', t.id, t.name)).join(', ') || '<span class="muted">none</span>'}</div>
     </div></div></section>
     ${sec('their playlist.', 'songs for the two of them.', (playlists(r.playlists) || '<p class="empty">a spotify or youtube player shows here once a link is added.</p>') + `<button class="add" type="button" data-edit="relationships" data-id="${esc(id)}" data-only="playlists">${(r.playlists || []).length ? 'edit playlists' : '+ add a playlist link'}</button>`)}
     ${sec('their mood board.', '', moodboard('relationships', r))}
     ${sec('their HCs.', 'just between them.', hcs('relationships', r))}
-    ${sec('threads.', 'where they are.', (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread for them', { relationshipId: id, partnerId: p?.id || '', plotId: r.plotId || '' }))}`;
+    ${sec('tales.', 'their stories.', (threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale for them', { relationshipId: id, partnerId: p?.id || '', plotId: r.plotId || '' }))}`;
 }
 
 function vPlots(q) {
@@ -657,7 +667,7 @@ function vPlot(id) {
   const p = store.get('plots', id);
   if (!p) return notFound();
   const ps = partnersOfPlot(p);
-  const threads = store.all('threads').filter(t => t.plotId === id);
+  const threads = store.all('tales').filter(t => t.plotId === id);
   const rels = store.all('relationships').filter(r => r.plotId === id);
   return `<a class="back" href="#/plots">‹ all plots</a>
     <section><div class="head"><div class="grow"><h1 class="t">${esc(p.name)}</h1></div>${editBtn('plots', id)}</div><div class="sub">${esc(p.status || 'wanted')}.</div>
@@ -667,45 +677,78 @@ function vPlot(id) {
       ${sec('doing this with.', 'partners.', ps.length ? `<div class="list">${ps.map(partnerRow).join('')}</div>` : '<p class="empty">no one yet.</p>')}
       ${sec('pairings.', 'who lives in it.', rels.length ? rels.map(r => `<p>${link('relationships', r.id, relName(r) + (r.au ? ' · ' + r.au : ''))}</p>`).join('') : '<p class="empty">none yet.</p>')}
     </div>
-    ${sec('threads.', 'where it is being written.', (threads.length ? `<div class="list">${threads.map(threadRow).join('')}</div>` : '<p class="empty">no threads yet.</p>') + newBtn('threads', '+ start a thread with this plot', { plotId: id }))}`;
+    ${sec('tales.', 'where it is being written.', (threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale with this plot', { plotId: id }))}`;
 }
 
-function vThreads(q) {
+function vTales(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
-  let list = store.all('threads');
+  let list = store.all('tales');
   if (stage) list = list.filter(t => t.stage === stage);
   if (turn) list = list.filter(t => t.turn === turn);
-  const extra = turn ? store.all('partners').filter(p => turnOf(p).turn === turn && !openThreads(p.id).length) : [];
-  const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/threads${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
-  return `<section><div class="head"><div class="grow"><h1 class="t">threads.</h1></div>${newBtn('threads', '+ new thread')}</div><div class="sub">every story in motion.</div>
-    <nav class="tabs" aria-label="Filter threads" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${THREAD_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav>
-    <div class="list">${list.map(threadRow).join('')}${extra.map(partnerRow).join('')}</div>
-    ${list.length || extra.length ? '' : '<p class="empty">no threads here.</p>'}
-    ${extra.length ? '<p class="muted" style="margin-top:10px">partners without a thread yet are listed by their ooc turn.</p>' : ''}</section>`;
+  const extra = turn ? store.all('partners').filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
+  const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/tales${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
+  // one group per pairing, so an AU of the same pair sits beside its mainverse
+  const groups = new Map();
+  list.forEach(t => { const k = t.relationshipId && store.get('relationships', t.relationshipId) ? t.relationshipId : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); });
+  const keys = [...groups.keys()].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || relName(store.get('relationships', a)).localeCompare(relName(store.get('relationships', b))));
+  const groupHtml = keys.map(k => {
+    const r = k && store.get('relationships', k);
+    const c = r && store.get('characters', r.characterId), p = c && store.get('partners', c.partnerId);
+    return sec(r ? relName(r) + '.' : 'no pairing yet.', r ? (p ? 'with ' + p.name + '.' : '') : 'tales still being plotted.', `<div class="list">${groups.get(k).map(taleRow).join('')}</div>`);
+  }).join('');
+  return `<section><div class="head"><div class="grow"><h1 class="t">tales.</h1></div>${newBtn('tales', '+ new tale')}</div><div class="sub">every story, thread by thread.</div>
+    <nav class="tabs" aria-label="Filter tales">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav></section>
+    ${groupHtml || (extra.length ? '' : '<p class="empty">no tales here.</p>')}
+    ${extra.length ? sec('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list">${extra.map(partnerRow).join('')}</div>`) : ''}`;
 }
 
-function vThread(id) {
-  const t = store.get('threads', id);
+const ROMAN = n => { const r = [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]; let s = ''; r.forEach(([k, v]) => { while (n >= v) { s += k; n -= v; } }); return s; };
+const span = c => { const d = (c.posts || []).map(p => p.date).filter(Boolean).sort(); return d.length ? `${tr.niceDate(d[0])} – ${d.length > 1 ? tr.niceDate(d[d.length - 1]) : ''}` : ''; };
+
+function vTale(id) {
+  const t = store.get('tales', id);
   if (!t) return notFound();
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId), pl = store.get('plots', t.plotId);
-  const at = THREAD_STAGES.indexOf(t.stage);
-  return `<a class="back" href="#/threads">‹ all threads</a>
-    <section><div class="head"><div class="grow"><h1 class="t">${esc(t.name)}.</h1></div>${editBtn('threads', id)}</div><div class="sub">${p ? 'a thread with ' + esc(p.name) + '.' : 'a thread.'}</div>
+  const at = TALE_STAGES.indexOf(t.stage);
+  const chapters = chaptersOf(id);
+  return `<a class="back" href="#/tales">‹ all tales</a>
+    <section><div class="head"><div class="grow"><h1 class="t">${esc(t.name)}.</h1></div>${editBtn('tales', id, 'edit tale')}</div><div class="sub">${p ? 'a tale with ' + esc(p.name) + '.' : 'a tale.'}</div>
     <div class="grid4">
       <div><span class="chip">with</span><div style="margin-top:6px">${p ? link('partners', p.id, p.name) + (t.platform ? ` · ${esc(t.platform)}` : '') : '<span class="muted">not set</span>'}</div></div>
       <div><span class="chip">pairing</span><div style="margin-top:6px">${r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>'}</div></div>
       <div><span class="chip">plot</span><div style="margin-top:6px">${pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>'}</div></div>
       <div><span class="chip">turn</span><div style="margin-top:6px">${esc(TURNS[t.turn || ''])}${t.last ? `<br><span class="muted">last reply ${esc(ago(t.last))}</span>` : ''}</div></div>
     </div>
-    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}</section>
-    ${sec('where we are.', 'stage by stage.', `<ol class="stages" aria-label="Thread stages">${THREAD_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
-      <div class="head" style="margin-top:14px">${quick('threads', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
-    ${sec('to do.', 'for this thread.', todosFor(['threads:' + id], { link: 'threads:' + id }))}
+    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}</section>
+    ${sec('where we are.', 'the whole tale, stage by stage.', `<ol class="stages" aria-label="Tale stages" style="grid-template-columns:repeat(${TALE_STAGES.length},minmax(0,1fr))">${TALE_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
+      <div class="head" style="margin-top:14px">${quick('tales', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
+    <section><div class="head"><div class="grow"><h2 class="t">threads.</h2></div><button class="btn solid" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'>+ new thread</button></div><div class="sub">chapter by chapter.</div>
+      ${chapters.length ? `<ol class="chapters">${chapters.map((c, i) => `<li><a class="ch" href="${href('threads', c.id)}"><span class="num">${ROMAN(i + 1)}.</span><span><span class="t" style="font-size:22px;display:block">${esc(c.name)}.</span>${c.description ? `<span style="display:block">${esc(c.description)}</span>` : ''}</span><span class="muted" style="text-align:right;font-size:13px">${(c.posts || []).length} post${(c.posts || []).length === 1 ? '' : 's'}<br>${esc(span(c))}</span></a></li>`).join('')}</ol>
+      <div class="head" style="margin-top:12px"><span class="lbl">download the whole tale:</span><button class="add" type="button" data-act="taledocx" data-id="${esc(id)}">word</button><button class="add" type="button" data-act="talepdf" data-id="${esc(id)}">pdf</button></div>` : '<p class="empty">no threads yet. each scene, from start to end, is a thread.</p>'}
+    </section>
     <div class="row">
-      ${sec('the thread.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="description">edit description</button>`)}
-      ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. keep a running summary here so you never lose the plot between replies.</p>') + `<button class="add" type="button" data-edit="threads" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
+      ${sec('the tale.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="tales" data-id="${esc(id)}" data-only="description">edit description</button>`)}
+      ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. a running summary of the whole tale, across every thread.</p>') + `<button class="add" type="button" data-edit="tales" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
     </div>
-    ${sec('replies.', 'the thread, word for word.', postsHtml(t))}`;
+    ${sec('to do.', 'for this tale.', todosFor(['tales:' + id], { link: 'tales:' + id }))}`;
+}
+
+// a thread: one scene of a tale, with its posts
+function vChapter(id) {
+  const c = store.get('threads', id);
+  if (!c) return notFound();
+  const t = store.get('tales', c.taleId);
+  const list = t ? chaptersOf(t.id) : [c];
+  const i = list.findIndex(x => x.id === id);
+  const prev = list[i - 1], next = list[i + 1];
+  return `<a class="back" href="${t ? href('tales', t.id) : '#/tales'}">‹ ${esc(t ? t.name : 'all tales')}</a>
+    <section>${t ? `<span class="chip">thread ${ROMAN(i + 1)}. of ${esc(t.name)}</span>` : ''}
+    <div class="head" style="margin-top:10px"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${editBtn('threads', id, 'edit thread')}</div>
+    <div class="sub">${t ? esc(t.name) + '.' : 'a thread.'}</div>
+    ${c.description ? `<div class="just" style="max-width:760px">${paras(c.description)}</div>` : ''}
+    ${c.link ? `<p><a class="keep" href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}
+    <div class="head" style="justify-content:space-between">${prev ? `<a class="back" href="${href('threads', prev.id)}">‹ ${ROMAN(i)}. ${esc(prev.name)}</a>` : '<span class="muted">first thread</span>'}${next ? `<a class="back" href="${href('threads', next.id)}">${ROMAN(i + 2)}. ${esc(next.name)} ›</a>` : `<button class="add" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: c.taleId }))}'>+ next thread</button>`}</div></section>
+    ${sec('the posts.', 'word for word.', postsHtml(c))}`;
 }
 
 function postsHtml(t) {
@@ -762,27 +805,36 @@ document.addEventListener('submit', async e => {
   p.date = f.querySelector('[data-k=date]').value || today();
   p.text = f.querySelector('[data-k=text]').value.replace(/\s+$/, '');
   if (!p.text.trim()) { toast('paste the post first'); return; }
-  const t = structuredClone(store.get('threads', tid));
-  t.posts = t.posts || [];
-  const i = t.posts.findIndex(x => x.id === p.id);
-  if (i < 0) t.posts.push(p); else t.posts[i] = p;
-  if (isNew && f.querySelector('[data-k=turn]')?.checked) {
+  const c = structuredClone(store.get('threads', tid));
+  c.posts = c.posts || [];
+  const i = c.posts.findIndex(x => x.id === p.id);
+  if (i < 0) c.posts.push(p); else c.posts[i] = p;
+  $('#ed').close();
+  editingPost = null;
+  await store.save('threads', c);
+  const tale = store.get('tales', c.taleId);
+  if (tale && isNew && f.querySelector('[data-k=turn]')?.checked) {
+    const t = structuredClone(tale);
     t.turn = p.who === 'me' ? 'them' : 'me';
     t.turnAt = Date.now();
     if (!t.last || p.date >= t.last) t.last = p.date;
+    await store.save('tales', t);
+    await matchTurns('tales', t);
   }
-  $('#ed').close();
-  editingPost = null;
-  await store.save('threads', t);
-  await matchTurns('threads', t);
   toast('post saved');
 });
 
 function vRead(id, q) {
-  const t = store.get('threads', id);
-  if (!t) return notFound();
+  const c = store.get('threads', id);
+  if (!c) return notFound();
   if (q.get('print')) setTimeout(() => { window.print(); history.replaceState(null, '', `#/read/${encodeURIComponent(id)}`); }, 700);
-  return tr.readView(t);
+  return tr.readView(c);
+}
+function vReadTale(id, q) {
+  const t = store.get('tales', id);
+  if (!t) return notFound();
+  if (q.get('print')) setTimeout(() => { window.print(); history.replaceState(null, '', `#/readtale/${encodeURIComponent(id)}`); }, 700);
+  return tr.readTaleView(t, chaptersOf(id));
 }
 
 function vSettings() {
@@ -803,7 +855,7 @@ function vSettings() {
 function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
 
 // ---------- router ----------
-const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship', 'sheet']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/threads', 'v. threads', ['threads', 'thread', 'read']], ['#/settings', 'vi. settings', ['settings']]];
+const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship', 'sheet']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/tales', 'v. tales', ['tales', 'tale', 'thread', 'read', 'readtale']], ['#/settings', 'vi. settings', ['settings']]];
 
 function parse() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -815,7 +867,7 @@ function parse() {
 let lastKey = '';
 function render() {
   const { page, id, anchor, q } = parse();
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), threads: () => vThreads(q), thread: () => vThread(id), read: () => vRead(id, q), sheet: () => vSheet(id, anchor, q), settings: vSettings };
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -877,7 +929,8 @@ document.addEventListener('click', async e => {
     const { kind: k, item } = editing;
     $('#ed').close(); editing = null;
     await store.remove(k, item.id);
-    if (k !== 'todos') location.hash = { muses: '#/muses', partners: '#/partners', characters: '#/partners', relationships: '#/muses', plots: '#/plots', threads: '#/threads' }[k];
+    if (k === 'threads') location.hash = item.taleId ? href('tales', item.taleId) : '#/tales';
+    else if (k !== 'todos') location.hash = { muses: '#/muses', partners: '#/partners', characters: '#/partners', relationships: '#/muses', plots: '#/plots', tales: '#/tales' }[k];
     toast('deleted');
   }
   if (act === 'replied' || act === 'theyreplied') {
@@ -891,9 +944,9 @@ document.addEventListener('click', async e => {
     toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
   }
   if (act === 'nextstage') {
-    const x = structuredClone(store.get('threads', id));
-    const i = THREAD_STAGES.indexOf(x.stage);
-    if (i < THREAD_STAGES.length - 1) { x.stage = THREAD_STAGES[i + 1]; await store.save('threads', x); await matchTurns('threads', x); toast('now: ' + x.stage); }
+    const x = structuredClone(store.get('tales', id));
+    const i = TALE_STAGES.indexOf(x.stage);
+    if (i < TALE_STAGES.length - 1) { x.stage = TALE_STAGES[i + 1]; await store.save('tales', x); await matchTurns('tales', x); toast('now: ' + x.stage); }
   }
   if (act === 'mood') {
     const files = await pickFiles();
@@ -961,6 +1014,11 @@ document.addEventListener('click', async e => {
     try { await tr.downloadDocx(store.get('threads', id)); } catch (err) { toast(err.message); }
   }
   if (act === 'pdf') location.hash = `#/read/${encodeURIComponent(id)}?print=1`;
+  if (act === 'taledocx') {
+    toast('making the word file…');
+    try { await tr.downloadTaleDocx(store.get('tales', id), chaptersOf(id)); } catch (err) { toast(err.message); }
+  }
+  if (act === 'talepdf') location.hash = `#/readtale/${encodeURIComponent(id)}?print=1`;
   if (act === 'syncnow') sync.syncNow();
   if (act === 'disconnect') { sync.disconnect(); render(); }
   if (act === 'export') {

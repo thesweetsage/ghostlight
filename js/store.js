@@ -2,7 +2,7 @@
 // and sync.js copies it to Google Drive when that is switched on.
 
 const DB_NAME = 'ghostlight';
-const KINDS = ['muses', 'partners', 'characters', 'relationships', 'plots', 'threads', 'todos'];
+const KINDS = ['muses', 'partners', 'characters', 'relationships', 'plots', 'tales', 'threads', 'todos'];
 
 let dbp = null;
 function open() {
@@ -34,7 +34,7 @@ async function tx(store, mode, fn) {
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export function emptyState() {
-  const s = { version: 1, updatedAt: 0 };
+  const s = { version: 2, updatedAt: 0 };
   KINDS.forEach(k => (s[k] = []));
   return s;
 }
@@ -43,10 +43,44 @@ export let state = emptyState();
 const listeners = new Set();
 export function onChange(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
+// Version 2: tales hold threads. Each old thread (which carried the turn,
+// stage and posts) becomes a tale with itself as thread i.; old threads with
+// the same pairing join one tale. Ids are derived from the old ones, so every
+// device makes the same tales, and nothing here counts as a new edit.
+export function migrate(s) {
+  if ((s.version || 1) >= 2) return s;
+  const old = s.threads || [];
+  const when = t => t.createdAt || t.updatedAt || 0;
+  const groups = new Map();
+  [...old].sort((a, b) => when(a) - when(b) || String(a.id).localeCompare(String(b.id))).forEach(t => {
+    const key = t.relationshipId ? 'rel:' + t.relationshipId : 'one:' + t.id;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(t);
+  });
+  const tales = [], threads = [], taleOf = {};
+  groups.forEach(list => {
+    const first = list[0];
+    const newest = [...list].sort((a, b) => (b.turnAt || b.updatedAt || 0) - (a.turnAt || a.updatedAt || 0))[0];
+    const id = 'tale-' + String(first.id).replace(/^thread-/, '');
+    tales.push({
+      id, name: first.name, partnerId: first.partnerId || '', relationshipId: first.relationshipId || '', plotId: first.plotId || '',
+      platform: first.platform || '', stage: newest.stage || 'plotting', turn: newest.turn || '', last: list.map(t => t.last || '').sort().pop() || '',
+      turnAt: newest.turnAt || 0, link: first.link || '', description: first.description || '',
+      sofar: list.map(t => t.sofar).filter(Boolean).join('\n\n'), createdAt: when(first), updatedAt: newest.updatedAt || 0
+    });
+    list.forEach(t => {
+      taleOf[t.id] = id;
+      threads.push({ id: t.id, taleId: id, name: t.name, description: '', link: t.link || '', posts: t.posts || [], createdAt: when(t), updatedAt: t.updatedAt || 0 });
+    });
+  });
+  (s.todos || []).forEach(td => { const m = /^threads:(.+)$/.exec(td.link || ''); if (m && taleOf[m[1]]) td.link = 'tales:' + taleOf[m[1]]; });
+  return { ...s, version: 2, tales, threads };
+}
+
 export async function load() {
   const saved = await tx('kv', 'readonly', s => req(s.get('state')));
   if (saved) {
-    state = { ...emptyState(), ...saved };
+    state = migrate({ ...emptyState(), ...saved });
     return true;
   }
   return false;
@@ -58,7 +92,7 @@ async function persist() {
 
 // Replace everything (used by first run, import and sync).
 export async function replaceAll(next, { silent = false } = {}) {
-  state = { ...emptyState(), ...next };
+  state = migrate({ ...emptyState(), ...next });
   await persist();
   if (!silent) listeners.forEach(fn => fn({ remote: true }));
 }
@@ -85,11 +119,12 @@ export async function remove(kind, id) {
   state[kind] = state[kind].filter(x => x.id !== id);
   // Unhook anything that pointed at it.
   const unlink = (k, field) => state[k].forEach(x => { if (x[field] === id) x[field] = ''; });
-  if (kind === 'partners') { unlink('characters', 'partnerId'); unlink('threads', 'partnerId'); state.plots.forEach(p => p.partnerIds = (p.partnerIds || []).filter(v => v !== id)); }
+  if (kind === 'partners') { unlink('characters', 'partnerId'); unlink('tales', 'partnerId'); state.plots.forEach(p => p.partnerIds = (p.partnerIds || []).filter(v => v !== id)); }
   if (kind === 'muses') unlink('relationships', 'museId');
   if (kind === 'characters') unlink('relationships', 'characterId');
-  if (kind === 'relationships') unlink('threads', 'relationshipId');
-  if (kind === 'plots') { unlink('threads', 'plotId'); unlink('relationships', 'plotId'); }
+  if (kind === 'relationships') unlink('tales', 'relationshipId');
+  if (kind === 'tales') state.threads = state.threads.filter(t => t.taleId !== id); // a tale's threads go with it
+  if (kind === 'plots') { unlink('tales', 'plotId'); unlink('relationships', 'plotId'); }
   state.todos.forEach(t => { if (t.link === kind + ':' + id) t.link = ''; });
   state.updatedAt = Date.now();
   await persist();
