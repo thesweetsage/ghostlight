@@ -1,18 +1,18 @@
 # ghostlight.
 
-Diana's private roleplay ledger: muses, partners, their characters, relationships, plots and threads, all linked to each other. Styled after the hearthandhaunt tumblr theme.
+Diana's private roleplay ledger: muses, partners, their characters, relationships, plots, tales and their threads, all linked to each other. Styled after the hearthandhaunt tumblr theme.
 
 Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is switched on (below).
 
 ## What's in it
 
-- **i. dashboard**: your to-do list, replies you owe, threads waiting on partners, partners, muses and wanted plots.
+- **i. dashboard**: your to-do list, replies you owe, tales waiting on partners, partners, muses and wanted plots.
 - **to-dos**: anything you need to do besides replying (a character sheet, a playlist, an OOC message). Link one to a partner, thread or muse if you like, and give it a due date if you want; it then shows on that partner's or thread's page too, and overdue ones turn pink. Ticked ones move to a "done" list you can show or clear.
 - **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
 - **character sheets**: my muses and partners' characters share the same sheet: stats, personality, likes & dislikes, fears & habits, strengths & flaws, goals & secrets, biography, custom sections (each with its own title, text and optional pictures, e.g. a superhero persona; one-per-line text shows as bullet points, and short sections sit side by side), verses, HCs, playlists, mood board and writing samples. On a partner's character only what's filled in shows.
 - **downloading a sheet**: every muse's and partner character's page has **download sheet: excel / word / pdf**. Excel is the same sheet as the template, filled in (edit it or send it on, then re-import); Word is a laid-out character sheet; PDF opens your browser's print window (choose Save as PDF).
 - **Excel sheets**: **download blank sheet** (muses page or a partner's page) gives an Excel file with every field. Fill it in, then **import a muse sheet** (muses page), **import their character sheet** (partner page) or **update from a sheet** (on a muse's or character's own page, which updates that one directly) brings it in. If the name already exists you choose to update it or add a new one; updating keeps the pictures and anything the sheet leaves empty. Pictures are added in the app.
-- **iii. partners**: handle, platform, stage, whose turn it is, their characters and your threads with them, **about them** (quick facts like pronouns, age, timezone, job and pets, plus free notes), preferences, OOC notes and their to-dos.
+- **iii. partners**: handle, platform, stage, whose turn it is, their characters and your tales with them, **about them** (quick facts like pronouns, age, timezone, job and pets, plus free notes), preferences, OOC notes and their to-dos.
 - **whose turn it is** is shared between a partner and their open tales: "I replied" / "they replied" (or adding a post to one of a tale's threads) on either one updates both, and the dashboard counts replies per partner.
 - **relationships**: one of your muses opposite one of a partner's characters, in an AU, with its own playlist, mood board and HCs.
 - **iv. plots**: the idea, genre and tropes, and who you're writing it with.
