@@ -8,6 +8,8 @@ import * as sd from './sheetdoc.js';
 // ---------- constants ----------
 const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
 const TALE_STAGES = ['getting to know', 'plotting', 'character creation', 'starter', 'active', 'on hiatus', 'finished'];
+// how quickly I reply: days after their reply
+const PACES = [{ v: '', l: 'no set pace' }, { v: '0', l: 'same day' }, { v: '1', l: '1 day' }, { v: '2', l: '2 days' }, { v: '3', l: '3 days' }, { v: '5', l: '5 days' }, { v: '7', l: '7 days' }];
 const PLOT_STATUS = ['wanted', 'in progress', 'finished', 'shelved'];
 const TURNS = { me: 'i owe a reply', them: 'waiting on them', ooc: 'chatting ooc', '': 'turn not set' };
 const TURN_OPTS = Object.entries(TURNS).map(([v, l]) => ({ v, l }));
@@ -138,6 +140,8 @@ const SCHEMA = {
     { key: 'stage', label: 'stage', type: 'select', options: PARTNER_STAGES, half: 1 },
     { key: 'turn', label: 'whose turn (ooc)', type: 'select', options: TURN_OPTS, half: 1 },
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
+    { key: 'pace', label: 'reply within (their tales follow this)', type: 'select', options: PACES, half: 1 },
+    { key: 'replyBy', label: 'reply by (a date you set; clears when you reply)', type: 'date', half: 1 },
     { key: 'flag', label: "unsure it's a good fit", type: 'check' },
     { key: 'aboutFacts', label: 'about them: quick facts', type: 'rows', cols: [{ key: 'k', label: 'label' }, { key: 'v', label: 'value' }], addLabel: '+ add a fact' },
     { key: 'about', label: 'about them: anything else (one per line shows as a list)', type: 'area' },
@@ -178,6 +182,8 @@ const SCHEMA = {
     { key: 'stage', label: 'stage', type: 'select', options: TALE_STAGES, half: 1 },
     { key: 'turn', label: 'whose turn', type: 'select', options: TURN_OPTS, half: 1 },
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
+    { key: 'pace', label: 'reply within', type: 'select', options: [{ v: '', l: "the partner's pace" }, ...PACES.slice(1)], half: 1 },
+    { key: 'replyBy', label: 'reply by (a date you set; clears when you reply)', type: 'date', half: 1 },
     { key: 'link', label: 'where it lives (link)', type: 'url', half: 1 },
     { key: 'description', label: 'what the tale is about', type: 'area' },
     { key: 'sofar', label: 'what has happened so far', type: 'area', big: 1 }
@@ -406,7 +412,7 @@ async function matchTurns(kind, item, prevTurn) {
   }
   if (kind === 'partners' && (item.turn || '') !== (prevTurn || '')) {
     for (const t of openTales(item.id)) {
-      if ((t.turn || '') !== (item.turn || '')) await store.save('tales', { ...structuredClone(t), turn: item.turn, last: item.last || t.last, turnAt: Date.now() });
+      if ((t.turn || '') !== (item.turn || '')) await store.save('tales', { ...structuredClone(t), turn: item.turn, last: item.last || t.last, turnAt: Date.now(), replyBy: item.turn === 'them' ? '' : t.replyBy });
     }
   }
 }
@@ -433,6 +439,74 @@ function todosFor(links, preset) {
   const list = store.all('todos').filter(t => !t.done && links.includes(t.link)).sort(todoSort);
   return (list.length ? `<div class="todos">${list.map(todoRow).join('')}</div>` : '<p class="empty">nothing to do here.</p>') + newBtn('todos', '+ add a to-do', preset);
 }
+// ---------- reply due dates ----------
+const ls = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+const cutoff = () => Number(ls.get('gl.cutoff') ?? 21); // their replies after this hour count from the next day
+const dstr = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const addDays = (s, n) => { const [y, m, d] = s.split('-').map(Number); return dstr(new Date(y, m - 1, d + n)); };
+const PACE_LABEL = v => (PACES.find(p => p.v === String(v)) || {}).l || '';
+// When is my reply due? A date I set wins; otherwise the day they replied plus my pace.
+function dueOf(x, partner) {
+  if (x.turn !== 'me') return null;
+  if (x.replyBy) return { date: x.replyBy, manual: true };
+  const pace = x.pace != null && x.pace !== '' ? x.pace : partner?.pace;
+  if (pace == null || pace === '') return null;
+  let base = x.last || today();
+  if (x.turnAt && dstr(new Date(x.turnAt)) === base && new Date(x.turnAt).getHours() >= cutoff()) base = addDays(base, 1);
+  return { date: addDays(base, Number(pace)), pace: String(pace) };
+}
+// everything I owe, with its due date (tales, plus partners with no open tale)
+function dueItems() {
+  const out = [];
+  store.all('tales').filter(t => t.stage !== 'finished' && t.stage !== 'on hiatus').forEach(t => {
+    const p = store.get('partners', t.partnerId);
+    const due = dueOf(t, p);
+    if (t.turn === 'me') out.push({ kind: 'tales', x: t, p, due });
+  });
+  store.all('partners').filter(p => !openTales(p.id).length).forEach(p => { const due = dueOf(p, null); if (p.turn === 'me') out.push({ kind: 'partners', x: p, p, due }); });
+  return out;
+}
+let calMonth = null; // 'YYYY-MM'
+function calendarSection() {
+  const items = dueItems();
+  const now = today();
+  const ym = calMonth || now.slice(0, 7);
+  const [Y, M] = ym.split('-').map(Number);
+  const first = new Date(Y, M - 1, 1);
+  const start = new Date(Y, M - 1, 1 - ((first.getDay() + 6) % 7)); // weeks start on monday
+  const byDay = {};
+  items.filter(i => i.due).forEach(i => { const d = i.due.date < now ? now : i.due.date; (byDay[d] = byDay[d] || []).push(i); });
+  const face = i => {
+    const r = i.kind === 'tales' && store.get('relationships', i.x.relationshipId);
+    const c = r && store.get('characters', r.characterId);
+    const name = c ? c.name.split(' ')[0] : i.p?.name || '?';
+    const late = i.due.date < now;
+    const chapters = i.kind === 'tales' ? chaptersOf(i.x.id) : [];
+    const cur = chapters[chapters.length - 1];
+    const tip = `<span class="tip" role="tooltip"><span class="chip">${late ? 'overdue · was due ' + esc(tr.niceDate(i.due.date)) : 'your turn · due ' + (i.due.date === now ? 'today' : esc(tr.niceDate(i.due.date)))}</span>
+      <span class="t" style="font-size:20px;display:block;margin-top:8px">${esc(name)}.</span>
+      ${c && i.p ? `<span style="display:block">${esc(i.p.name)}'s muse${r ? ' · ' + esc(relName(r)) : ''}</span>` : ''}
+      ${i.kind === 'tales' ? `<span style="display:block"><b style="color:#fff">${esc(i.x.name)}</b>${cur ? `, thread ${ROMAN(chapters.length)}. ${esc(cur.name)}` : ''}</span>` : '<span style="display:block">ooc, no tale yet</span>'}
+      <span class="muted" style="display:block">${i.x.last ? 'they replied ' + esc(tr.niceDate(i.x.last)) + ' · ' : ''}${i.due.manual ? 'date you set' : 'pace: ' + esc(PACE_LABEL(i.due.pace))}</span></span>`;
+    return `<a class="av${late ? ' late' : ''}" href="${href(i.kind, i.x.id)}" aria-label="${esc(name)}, ${esc(i.x.name)}">${c?.portrait ? pic(c.portrait, 'avimg', name) : `<span class="avname">${esc(name)}</span>`}${tip}</a>`;
+  };
+  let cells = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => `<div class="dow">${d}</div>`).join('');
+  for (let k = 0; k < 42; k++) {
+    const d = new Date(start.getFullYear(), start.getMonth(), start.getDate() + k);
+    if (k >= 35 && d.getMonth() !== M - 1) break;
+    const ds = dstr(d);
+    cells += `<div class="${d.getMonth() !== M - 1 ? 'off' : ''}${ds === now ? ' today' : ''}"><span class="dn">${d.getDate()}</span><div class="avs">${(byDay[ds] || []).map(face).join('')}</div></div>`;
+  }
+  const label = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+  const prev = dstr(new Date(Y, M - 2, 1)).slice(0, 7), next = dstr(new Date(Y, M, 1)).slice(0, 7);
+  const nopace = items.filter(i => !i.due);
+  return `<section><div class="head"><div class="grow"><h2 class="t">replies due.</h2></div>
+      <button class="tab" type="button" data-act="calmonth" data-m="${prev}" aria-label="Previous month">‹</button><button class="tab on" type="button" data-act="calmonth" data-m="">${esc(label)}</button><button class="tab" type="button" data-act="calmonth" data-m="${next}" aria-label="Next month">›</button></div>
+    <div class="sub">who's next, by your own pace.</div>
+    <div class="cal">${cells}</div>
+    <p class="muted" style="margin-top:10px;font-size:13px">hover a face for the tale, thread and partner; click to open it. overdue replies sit on today with a pink ring.${nopace.length ? ` ${nopace.length} repl${nopace.length === 1 ? 'y' : 'ies'} owed with no pace or date: ${nopace.map(i => link(i.kind, i.x.id, i.x.name)).join(', ')}.` : ''}</p></section>`;
+}
+
 function todoSection() {
   const open = store.all('todos').filter(t => !t.done).sort(todoSort);
   const done = store.all('todos').filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
@@ -451,6 +525,7 @@ function vDashboard() {
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
   return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
     <div class="grid4">${tallies.map(([n, l, h]) => `<a class="box tally" href="${h}"><b>${n}</b><span>${l}</span></a>`).join('')}</div></section>
+    ${calendarSection()}
     ${todoSection()}
     ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
     ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
@@ -592,7 +667,7 @@ function vPartner(id) {
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
   return `<a class="back" href="#/partners">‹ all partners</a>
     <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
-    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div></section>
+    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div>${openTales(id).length ? `<p class="lbl" style="margin-top:12px">reply pace: ${esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')}</p>` : replyByBar('partners', p, null)}</section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
       ${sec('tales.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
@@ -705,6 +780,14 @@ function vTales(q) {
 const ROMAN = n => { const r = [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]; let s = ''; r.forEach(([k, v]) => { while (n >= v) { s += k; n -= v; } }); return s; };
 const span = c => { const d = (c.posts || []).map(p => p.date).filter(Boolean).sort(); return d.length ? `${tr.niceDate(d[0])} – ${d.length > 1 ? tr.niceDate(d[d.length - 1]) : ''}` : ''; };
 
+function replyByBar(kind, x, partner) {
+  const due = dueOf(x, partner);
+  const pace = x.pace != null && x.pace !== '' ? PACE_LABEL(x.pace) : partner?.pace != null && partner.pace !== '' ? PACE_LABEL(partner.pace) + (kind === 'tales' ? ` (${partner.name}'s pace)` : '') : 'no set pace';
+  return `<div class="head" style="margin-top:14px"><span class="lbl">${x.turn === 'me' ? (due ? 'reply due ' + esc(tr.niceDate(due.date)) + (due.manual ? ' (date you set)' : '') : 'reply due: no pace or date') : 'pace: ' + esc(pace)}${x.turn === 'me' && due && !due.manual ? ' · pace: ' + esc(pace) : ''}</span>
+    <span class="grow"></span><label class="lbl" for="replyby-${esc(x.id)}">reply by</label><input id="replyby-${esc(x.id)}" type="date" class="datein" value="${esc(x.replyBy || '')}">
+    <button class="add" type="button" data-act="setreplyby" data-kind="${kind}" data-id="${esc(x.id)}">set date</button></div>`;
+}
+
 function vTale(id) {
   const t = store.get('tales', id);
   if (!t) return notFound();
@@ -719,7 +802,8 @@ function vTale(id) {
       <div><span class="chip">plot</span><div style="margin-top:6px">${pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>'}</div></div>
       <div><span class="chip">turn</span><div style="margin-top:6px">${esc(TURNS[t.turn || ''])}${t.last ? `<br><span class="muted">last reply ${esc(ago(t.last))}</span>` : ''}</div></div>
     </div>
-    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}</section>
+    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}
+    ${replyByBar('tales', t, p)}</section>
     ${sec('where we are.', 'the whole tale, stage by stage.', `<ol class="stages" aria-label="Tale stages" style="grid-template-columns:repeat(${TALE_STAGES.length},minmax(0,1fr))">${TALE_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
       <div class="head" style="margin-top:14px">${quick('tales', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
     <section><div class="head"><div class="grow"><h2 class="t">threads.</h2></div><button class="btn solid" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'>+ new thread</button></div><div class="sub">chapter by chapter.</div>
@@ -817,6 +901,7 @@ document.addEventListener('submit', async e => {
     const t = structuredClone(tale);
     t.turn = p.who === 'me' ? 'them' : 'me';
     t.turnAt = Date.now();
+    if (t.turn === 'them') t.replyBy = '';
     if (!t.last || p.date >= t.last) t.last = p.date;
     await store.save('tales', t);
     await matchTurns('tales', t);
@@ -847,6 +932,10 @@ function vSettings() {
         <div class="head"><button class="btn solid" type="submit">${on ? 'reconnect drive' : 'connect google drive'}</button>${on ? '<button class="btn" type="button" data-act="syncnow">sync now</button><button class="btn" type="button" data-act="disconnect">turn off sync</button>' : ''}<span class="muted" id="syncstate"></span></div>
       </form>
       <p class="muted" style="margin-top:12px">the client id comes from google cloud. the steps are in the readme of the ghostlight repo.</p>`)}
+    ${sec('replies.', 'how due dates work.', `
+      <p class="just" style="max-width:720px">a reply is due the day they replied plus your pace (set on each partner, or on a tale). if they reply late at night, it counts from the next day. a date you set with "reply by" always wins, and clears when you reply.</p>
+      <label class="lbl" for="cutoff">late night starts at</label>
+      <select id="cutoff" class="datein" style="margin-left:8px">${[18, 19, 20, 21, 22, 23, 24].map(h => `<option value="${h}"${cutoff() === h ? ' selected' : ''}>${h === 24 ? 'never (always count the same day)' : h + ':00'}</option>`).join('')}</select>`)}
     ${sec('backup.', 'a copy for safekeeping.', `
       <p class="just" style="max-width:720px">download everything you've written as one file (pictures stay in this browser and in drive), or load a backup back in.</p>
       <div class="head"><button class="btn" type="button" data-act="export">download backup</button><label class="btn" style="display:inline-flex;align-items:center">load a backup<input type="file" accept="application/json,.json" id="importfile" hidden></label></div>`)}`;
@@ -939,6 +1028,7 @@ document.addEventListener('click', async e => {
     x.turn = act === 'replied' ? 'them' : 'me';
     x.last = today();
     x.turnAt = Date.now();
+    if (x.turn === 'them') x.replyBy = '';
     await store.save(kind, x);
     await matchTurns(kind, x, prevTurn);
     toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
@@ -998,6 +1088,13 @@ document.addEventListener('click', async e => {
   if (act === 'sheetxlsx') { try { await ms.downloadTemplate(store.get(kind, id)); } catch (err) { toast(err.message); } }
   if (act === 'sheetdocx') { toast('making the word file…'); try { await sd.downloadSheetDocx(kind, store.get(kind, id)); } catch (err) { toast(err.message); } }
   if (act === 'sheetpdf') location.hash = `#/sheet/${kind}/${encodeURIComponent(id)}?print=1`;
+  if (act === 'calmonth') { calMonth = a.dataset.m || null; render(); }
+  if (act === 'setreplyby') {
+    const x = structuredClone(store.get(kind, id));
+    x.replyBy = a.closest('.head').querySelector('input[type=date]').value || '';
+    await store.save(kind, x);
+    toast(x.replyBy ? 'reply by ' + tr.niceDate(x.replyBy) : 'date cleared');
+  }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
   if (act === 'delpost' || act === 'postup' || act === 'postdown') {
@@ -1078,6 +1175,12 @@ document.addEventListener('change', async e => {
       <div><button type="button" class="btn" data-act="importnew">add as new</button><button type="button" class="btn solid" data-act="importupdate" data-id="${esc(match.id)}">update ${esc(match.name.split(' ')[0])}</button></div></div></div>`;
     dlg.showModal();
   } catch (err) { toast('could not read it: ' + err.message); }
+});
+
+document.addEventListener('change', e => {
+  if (e.target.id !== 'cutoff') return;
+  ls.set('gl.cutoff', e.target.value);
+  toast('saved');
 });
 
 document.addEventListener('change', async e => {

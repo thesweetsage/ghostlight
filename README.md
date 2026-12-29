@@ -6,7 +6,8 @@ Live at **https://thesweetsage.github.io/ghostlight/** once GitHub Pages is swit
 
 ## What's in it
 
-- **i. dashboard**: your to-do list, replies you owe, tales waiting on partners, partners, muses and wanted plots.
+- **i. dashboard**: a **replies due** calendar (each reply you owe shows as the character's round face on the day it's due; hover for the tale, thread and partner, click to open; overdue ones sit on today with a pink ring), your to-do list, replies you owe, tales waiting on partners, partners, muses and wanted plots.
+- **reply pace and dates**: set "reply within" (same day, 1, 2, 3, 5 or 7 days) on a partner; a tale follows it unless you pick another pace on the tale. A reply is due the day they replied plus that pace; replies that arrive late at night count from the next day (the hour is in settings). "Reply by" on a tale (or a partner with no tale) sets your own date, which wins and clears when you reply.
 - **to-dos**: anything you need to do besides replying (a character sheet, a playlist, an OOC message). Link one to a partner, thread or muse if you like, and give it a due date if you want; it then shows on that partner's or thread's page too, and overdue ones turn pink. Ticked ones move to a "done" list you can show or clear.
 - **ii. muses**: full profiles (stats, personality, biography, verses and AUs, HCs, playlists, mood board, writing samples) and each muse's relationships.
 - **character sheets**: my muses and partners' characters share the same sheet: stats, personality, likes & dislikes, fears & habits, strengths & flaws, goals & secrets, biography, custom sections (each with its own title, text and optional pictures, e.g. a superhero persona; one-per-line text shows as bullet points, and short sections sit side by side), verses, HCs, playlists, mood board and writing samples. On a partner's character only what's filled in shows.
