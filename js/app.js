@@ -784,8 +784,8 @@ function replyByBar(kind, x, partner) {
   const due = dueOf(x, partner);
   const pace = x.pace != null && x.pace !== '' ? PACE_LABEL(x.pace) : partner?.pace != null && partner.pace !== '' ? PACE_LABEL(partner.pace) + (kind === 'tales' ? ` (${partner.name}'s pace)` : '') : 'no set pace';
   return `<div class="head" style="margin-top:14px"><span class="lbl">${x.turn === 'me' ? (due ? 'reply due ' + esc(tr.niceDate(due.date)) + (due.manual ? ' (date you set)' : '') : 'reply due: no pace or date') : 'pace: ' + esc(pace)}${x.turn === 'me' && due && !due.manual ? ' · pace: ' + esc(pace) : ''}</span>
-    <span class="grow"></span><label class="lbl" for="replyby-${esc(x.id)}">reply by</label><input id="replyby-${esc(x.id)}" type="date" class="datein" value="${esc(x.replyBy || '')}">
-    <button class="add" type="button" data-act="setreplyby" data-kind="${kind}" data-id="${esc(x.id)}">set date</button></div>`;
+    <span class="grow"></span><label class="lbl" for="replyby-${esc(x.id)}">reply by</label><input id="replyby-${esc(x.id)}" type="date" class="datein replyby" data-kind="${kind}" data-id="${esc(x.id)}" value="${esc(x.replyBy || '')}">
+    ${x.replyBy ? `<button class="add" type="button" data-act="clearreplyby" data-kind="${kind}" data-id="${esc(x.id)}">clear date</button>` : ''}</div>`;
 }
 
 function vTale(id) {
@@ -1089,11 +1089,11 @@ document.addEventListener('click', async e => {
   if (act === 'sheetdocx') { toast('making the word file…'); try { await sd.downloadSheetDocx(kind, store.get(kind, id)); } catch (err) { toast(err.message); } }
   if (act === 'sheetpdf') location.hash = `#/sheet/${kind}/${encodeURIComponent(id)}?print=1`;
   if (act === 'calmonth') { calMonth = a.dataset.m || null; render(); }
-  if (act === 'setreplyby') {
+  if (act === 'clearreplyby') {
     const x = structuredClone(store.get(kind, id));
-    x.replyBy = a.closest('.head').querySelector('input[type=date]').value || '';
+    x.replyBy = '';
     await store.save(kind, x);
-    toast(x.replyBy ? 'reply by ' + tr.niceDate(x.replyBy) : 'date cleared');
+    toast('date cleared');
   }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
@@ -1175,6 +1175,15 @@ document.addEventListener('change', async e => {
       <div><button type="button" class="btn" data-act="importnew">add as new</button><button type="button" class="btn solid" data-act="importupdate" data-id="${esc(match.id)}">update ${esc(match.name.split(' ')[0])}</button></div></div></div>`;
     dlg.showModal();
   } catch (err) { toast('could not read it: ' + err.message); }
+});
+
+document.addEventListener('change', async e => {
+  if (!e.target.classList?.contains('replyby')) return;
+  const { kind, id } = e.target.dataset;
+  const x = structuredClone(store.get(kind, id));
+  x.replyBy = e.target.value || '';
+  await store.save(kind, x);
+  toast(x.replyBy ? 'reply by ' + tr.niceDate(x.replyBy) : 'date cleared');
 });
 
 document.addEventListener('change', e => {
