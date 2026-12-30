@@ -53,7 +53,14 @@ const relName = r => {
   return `${m ? m.name.split(' ')[0] : '?'} × ${c ? c.name.split(' ')[0] : '?'}`;
 };
 const charsOf = pid => store.all('characters').filter(c => c.partnerId === pid);
-const talesOf = pid => store.all('tales').filter(t => t.partnerId === pid);
+const talesOf = pid => byPriority('tales', store.all('tales').filter(t => t.partnerId === pid));
+// My own priority order (set by dragging): the ones I ranked first, in my order, then the rest, oldest first.
+function byPriority(kind, list) {
+  const pos = new Map(store.orderOf(kind).map((id, i) => [id, i]));
+  const r = x => (pos.has(x.id) ? pos.get(x.id) : 1e9);
+  return [...list].sort((a, b) => r(a) - r(b) || (a.createdAt || 0) - (b.createdAt || 0));
+}
+const grip = (name) => `<span class="grip" role="button" tabindex="0" aria-label="Move ${esc(name)}: drag, or use the up and down arrow keys" title="drag to set priority">⋮⋮</span>`;
 const relsOfMuse = mid => store.all('relationships').filter(r => r.museId === mid);
 const relsOfChar = cid => store.all('relationships').filter(r => r.characterId === cid);
 // a tale's threads, in the order they were written
@@ -375,7 +382,7 @@ document.addEventListener('change', e => {
 // ---------- views ----------
 function partnerRow(p) {
   const n = talesOf(p.id).length;
-  return `<a class="item" href="${href('partners', p.id)}">
+  return `<a class="item" data-id="${esc(p.id)}" href="${href('partners', p.id)}">${grip(p.name)}
     <span class="nm">${esc(p.name)}</span>
     <span class="meta">${esc([p.tumblr ? 'tumblr: ' + p.tumblr : '', p.discord ? 'discord: ' + p.discord : ''].filter(Boolean).join(' · ') || p.platform || '')}</span>
     <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
@@ -383,7 +390,7 @@ function partnerRow(p) {
 }
 function taleRow(t) {
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId);
-  return `<a class="item" href="${href('tales', t.id)}">
+  return `<a class="item" data-id="${esc(t.id)}" href="${href('tales', t.id)}">${grip(t.name)}
     <span class="nm">${esc(t.name)}</span>
     <span class="meta">${esc([p?.name, r ? relName(r) : ''].filter(Boolean).join(' · '))}</span>
     <span class="meta">${esc(t.stage || '')} · ${chaptersOf(t.id).length} thread${chaptersOf(t.id).length === 1 ? '' : 's'}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
@@ -417,9 +424,13 @@ async function matchTurns(kind, item, prevTurn) {
     }
   }
 }
-const turnItems = turn => store.all('partners').filter(p => turnOf(p).turn === turn)
-  .map(p => ({ row: partnerRow(p), last: turnOf(p).last }))
-  .sort((a, b) => (a.last || '9').localeCompare(b.last || '9'));
+// my priority first; partners I haven't ranked yet follow, longest waiting first
+const turnItems = turn => {
+  const pos = new Map(store.orderOf('partners').map((id, i) => [id, i]));
+  return store.all('partners').filter(p => turnOf(p).turn === turn)
+    .map(p => ({ row: partnerRow(p), last: turnOf(p).last, rank: pos.has(p.id) ? pos.get(p.id) : 1e9 }))
+    .sort((a, b) => a.rank - b.rank || (a.last || '9').localeCompare(b.last || '9'));
+};
 
 let showDone = false;
 const todoLink = td => {
@@ -528,9 +539,9 @@ function vDashboard() {
     <div class="grid4">${tallies.map(([n, l, h]) => `<a class="box tally" href="${h}"><b>${n}</b><span>${l}</span></a>`).join('')}</div></section>
     ${calendarSection()}
     ${todoSection()}
-    ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
-    ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
-    ${sec('partners.', "who's writing with me.", `<div class="list">${store.all('partners').map(partnerRow).join('')}</div>`)}
+    ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list" data-order="partners">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
+    ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list" data-order="partners">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
+    ${sec('partners.', "who's writing with me.", `<div class="list" data-order="partners">${byPriority('partners', store.all('partners')).map(partnerRow).join('')}</div>`)}
     <div class="row">
       ${sec('muses.', 'mine, all mine.', `<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${muses.map(m => `<a class="pcard" href="${href('muses', m.id)}">${pic(m.portrait, '', m.name + "'s portrait")}<span class="t" style="font-size:19px">${esc(m.name)}.</span><span class="muted">${esc(m.title || '')}</span></a>`).join('')}</div>`)}
       ${sec('plots wanted.', 'stories looking for a partner.', `<div class="list">${wanted.map(p => `<a class="item" style="grid-template-columns:minmax(0,1fr) auto" href="${href('plots', p.id)}"><span style="color:#fff">${esc(p.name)}</span><span class="meta" style="text-align:right">${esc((p.tags || [])[0] || '')}</span></a>`).join('') || '<p class="empty">none listed.</p>'}</div>`)}
@@ -639,16 +650,16 @@ function vMuse(id) {
 
 function vPartners(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
-  let list = store.all('partners');
+  let list = byPriority('partners', store.all('partners'));
   if (stage) list = list.filter(p => p.stage === stage);
   if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
   return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>
       <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import partners<input type="file" id="partnerimport" accept=".xlsx" hidden></label>
-      ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me.</div>
+      ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me. drag ⋮⋮ to put the ones that matter most first.</div>
     <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}</nav>
-    <div class="list">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
+    <div class="list" data-order="partners">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
 }
 
 function quick(kind, x) {
@@ -678,7 +689,7 @@ function vPartner(id) {
     <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div>${openTales(id).length ? `<p class="lbl" style="margin-top:12px">reply pace: ${esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')}</p>` : replyByBar('partners', p, null)}</section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
-      ${sec('tales.', "what we're writing.", (threads.length ? `<div class="list">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
+      ${sec('tales.', "what we're writing.", (threads.length ? `<div class="list" data-order="tales">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
     </div>
     ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
     ${aboutThem(p)}
@@ -765,24 +776,15 @@ function vPlot(id) {
 
 function vTales(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
-  let list = store.all('tales');
+  let list = byPriority('tales', store.all('tales'));
   if (stage) list = list.filter(t => t.stage === stage);
   if (turn) list = list.filter(t => t.turn === turn);
-  const extra = turn ? store.all('partners').filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
+  const extra = turn ? byPriority('partners', store.all('partners')).filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
   const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/tales${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
-  // one group per pairing, so an AU of the same pair sits beside its mainverse
-  const groups = new Map();
-  list.forEach(t => { const k = t.relationshipId && store.get('relationships', t.relationshipId) ? t.relationshipId : ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(t); });
-  const keys = [...groups.keys()].sort((a, b) => (a ? 0 : 1) - (b ? 0 : 1) || relName(store.get('relationships', a)).localeCompare(relName(store.get('relationships', b))));
-  const groupHtml = keys.map(k => {
-    const r = k && store.get('relationships', k);
-    const c = r && store.get('characters', r.characterId), p = c && store.get('partners', c.partnerId);
-    return sec(r ? relName(r) + '.' : 'no pairing yet.', r ? (p ? 'with ' + p.name + '.' : '') : 'tales still being plotted.', `<div class="list">${groups.get(k).map(taleRow).join('')}</div>`);
-  }).join('');
-  return `<section><div class="head"><div class="grow"><h1 class="t">tales.</h1></div>${newBtn('tales', '+ new tale')}</div><div class="sub">every story, thread by thread.</div>
-    <nav class="tabs" aria-label="Filter tales">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav></section>
-    ${groupHtml || (extra.length ? '' : '<p class="empty">no tales here.</p>')}
-    ${extra.length ? sec('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list">${extra.map(partnerRow).join('')}</div>`) : ''}`;
+  return `<section><div class="head"><div class="grow"><h1 class="t">tales.</h1></div>${newBtn('tales', '+ new tale')}</div><div class="sub">every story, thread by thread. drag ⋮⋮ to put the ones that matter most first.</div>
+    <nav class="tabs" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav>
+    ${list.length ? `<div class="list" data-order="tales">${list.map(taleRow).join('')}</div>` : (extra.length ? '' : '<p class="empty">no tales here.</p>')}</section>
+    ${extra.length ? sec('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list" data-order="partners">${extra.map(partnerRow).join('')}</div>`) : ''}`;
 }
 
 const ROMAN = n => { const r = [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]; let s = ''; r.forEach(([k, v]) => { while (n >= v) { s += k; n -= v; } }); return s; };
@@ -989,6 +991,61 @@ async function hydrate(root) {
   }
 }
 
+// ---------- priority: drag a row's handle to move it ----------
+// A list can be filtered (a tab, the dashboard), so the rows shown take the
+// places those same items held in the full order; everyone else stays put.
+async function saveOrder(list) {
+  const kind = list.dataset.order;
+  const shown = [...list.querySelectorAll(':scope > .item[data-id]')].map(r => r.dataset.id);
+  const full = byPriority(kind, store.all(kind)).map(x => x.id);
+  const slots = full.map((id, i) => (shown.includes(id) ? i : -1)).filter(i => i >= 0);
+  slots.forEach((slot, k) => { full[slot] = shown[k]; });
+  await store.setOrder(kind, full);
+}
+let drag = null;
+document.addEventListener('pointerdown', e => {
+  const g = e.target.closest('.grip');
+  const row = g?.closest('.item'), list = row?.parentElement;
+  if (!list?.dataset.order) return;
+  e.preventDefault();
+  drag = { row, list, moved: false, pid: e.pointerId };
+  row.classList.add('dragging');
+  document.body.classList.add('reordering');
+});
+document.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  e.preventDefault();
+  const y = e.clientY;
+  if (y < 70) window.scrollBy(0, -14); else if (y > innerHeight - 70) window.scrollBy(0, 14);
+  const rows = [...drag.list.children].filter(r => r !== drag.row && r.classList.contains('item'));
+  const before = rows.find(r => { const b = r.getBoundingClientRect(); return y < b.top + b.height / 2; });
+  if (before) { if (drag.row.nextElementSibling !== before) { drag.list.insertBefore(drag.row, before); drag.moved = true; } }
+  else if (drag.list.lastElementChild !== drag.row) { drag.list.appendChild(drag.row); drag.moved = true; }
+}, { passive: false });
+const endDrag = async () => {
+  if (!drag) return;
+  const d = drag; drag = null;
+  d.row.classList.remove('dragging');
+  document.body.classList.remove('reordering');
+  if (d.moved) await saveOrder(d.list);
+};
+document.addEventListener('pointerup', endDrag);
+document.addEventListener('pointercancel', endDrag);
+document.addEventListener('dragstart', e => { if (e.target.closest?.('[data-order]')) e.preventDefault(); });
+document.addEventListener('keydown', async e => {
+  const g = e.target.closest?.('.grip');
+  if (!g || (e.key !== 'ArrowUp' && e.key !== 'ArrowDown')) return;
+  const row = g.closest('.item'), list = row?.parentElement;
+  if (!list?.dataset.order) return;
+  e.preventDefault();
+  const sib = e.key === 'ArrowUp' ? row.previousElementSibling : row.nextElementSibling;
+  if (!sib?.classList.contains('item')) return;
+  if (e.key === 'ArrowUp') list.insertBefore(row, sib); else list.insertBefore(sib, row);
+  const id = row.dataset.id, kind = list.dataset.order;
+  await saveOrder(list);
+  document.querySelector(`[data-order="${kind}"] > .item[data-id="${CSS.escape(id)}"] .grip`)?.focus();
+});
+
 // ---------- actions ----------
 const pickFiles = () => new Promise(res => {
   const i = document.createElement('input');
@@ -998,6 +1055,7 @@ const pickFiles = () => new Promise(res => {
 });
 
 document.addEventListener('click', async e => {
+  if (e.target.closest('.grip')) { e.preventDefault(); return; } // the handle reorders, it doesn't open the row
   const ed = e.target.closest('[data-edit]');
   if (ed) { openEditor(ed.dataset.edit, ed.dataset.id, { only: ed.dataset.only }); return; }
   const nw = e.target.closest('[data-new]');

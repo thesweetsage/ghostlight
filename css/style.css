@@ -267,3 +267,11 @@ a.btn { display: inline-flex; align-items: center; }
 .cal > div:nth-child(7n) .av .tip, .cal > div:nth-child(7n+6) .av .tip { left: auto; right: 0; transform: none; }
 @media (max-width: 640px) { .cal > div { min-height: 64px; padding: 3px; } .av { width: 30px; height: 30px; font-size: 8px; } .av .tip { display: none !important; } }
 .datein { background: #0b0b0b; border: 1px solid #3a1514; border-bottom-color: var(--red); color: var(--ink); padding: 6px 8px; min-height: 40px; font-size: 15px; text-transform: none; }
+
+/* priority handle */
+.grip { display: none; }
+[data-order] > .item { position: relative; padding-left: 36px; }
+[data-order] > .item .grip { display: flex; align-items: center; justify-content: center; position: absolute; left: 0; top: 0; bottom: 0; width: 32px; color: var(--dim); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; font-size: 15px; letter-spacing: -3px; }
+[data-order] > .item .grip:hover, [data-order] > .item .grip:focus-visible { color: var(--white); }
+.item.dragging { background: rgba(121, 22, 19, .32); outline: 1px dashed var(--red); }
+body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }

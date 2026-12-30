@@ -1,6 +1,6 @@
 // Network first, so updates show straight away; the cache keeps
 // ghostlight opening when the connection drops.
-const CACHE = 'ghostlight-v16';
+const CACHE = 'ghostlight-v17';
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 self.addEventListener('fetch', e => {

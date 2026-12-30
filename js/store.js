@@ -34,7 +34,7 @@ async function tx(store, mode, fn) {
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export function emptyState() {
-  const s = { version: 3, updatedAt: 0 };
+  const s = { version: 3, updatedAt: 0, order: {} };
   KINDS.forEach(k => (s[k] = []));
   return s;
 }
@@ -128,8 +128,18 @@ export async function save(kind, item) {
   return item;
 }
 
+// Your own priority order for a kind (partners, tales): a list of ids, first is most important.
+export function orderOf(kind) { return (state.order && state.order[kind]) || []; }
+export async function setOrder(kind, ids) {
+  state.order = { ...(state.order || {}), [kind]: ids };
+  state.updatedAt = Date.now();
+  await persist();
+  listeners.forEach(fn => fn({ kind, order: true }));
+}
+
 export async function remove(kind, id) {
   state[kind] = state[kind].filter(x => x.id !== id);
+  if (state.order && state.order[kind]) state.order[kind] = state.order[kind].filter(v => v !== id);
   // Unhook anything that pointed at it.
   const unlink = (k, field) => state[k].forEach(x => { if (x[field] === id) x[field] = ''; });
   if (kind === 'partners') { unlink('characters', 'partnerId'); unlink('tales', 'partnerId'); state.plots.forEach(p => p.partnerIds = (p.partnerIds || []).filter(v => v !== id)); }
