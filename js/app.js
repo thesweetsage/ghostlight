@@ -1215,9 +1215,10 @@ document.addEventListener('change', async e => {
         const x = structuredClone(match);
         let changed = false;
         ['tumblr', 'discord', 'platform', 'stage', 'turn', 'about', 'prefs'].forEach(k => { if (r[k] && !x[k]) { x[k] = r[k]; changed = true; } });
+        if (r.flag && !x.flag) { x.flag = true; changed = true; }
         if (changed) { if (r.turn && x.turn === r.turn) x.turnAt = Date.now(); await store.save('partners', x); updated++; updNames.push(x.name); }
       } else {
-        await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: false, about: r.about || '', prefs: r.prefs || '', notes: '' });
+        await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: !!r.flag, about: r.about || '', prefs: r.prefs || '', notes: '' });
         added++; newNames.push(r.name);
       }
     }

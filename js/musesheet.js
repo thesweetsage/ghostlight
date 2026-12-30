@@ -166,7 +166,7 @@ export async function parseMuseSheet(file) {
 // One row per partner. Blank cells are fine: only the name is needed.
 const P_COLS = [
   ['name', 'name', 22], ['tumblr', 'tumblr handle', 22], ['discord', 'discord handle', 22],
-  ['platform', 'where we write now', 18], ['stage', 'stage', 18], ['turn', 'whose turn', 16],
+  ['platform', 'where we write now', 18], ['stage', 'stage', 18], ['turn', 'whose turn', 16], ['flag', 'unsure fit', 12],
   ['about', 'about them (one per line)', 50], ['prefs', 'their preferences', 50]
 ];
 const P_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
@@ -187,6 +187,7 @@ export async function downloadPartnerSheet() {
     'where we write now: tumblr, discord, or anything else.',
     'stage: getting to know, plotting, writing, on hiatus or ended.',
     'whose turn: i owe, waiting, ooc, or empty.',
+    'unsure fit: yes if you\'re not sure they\'re a good match, otherwise empty.',
     'about them: one fact per line (alt+enter in excel), e.g. 31, front-end developer, 3 dogs.',
     'import it on the partners page with "import partners". anyone already in ghostlight (same name or handle) only gets the details they\'re missing; nothing you wrote is overwritten.'
   ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; if (i === 0) c.font = { bold: true, size: 14 }; });
@@ -196,6 +197,7 @@ export async function downloadPartnerSheet() {
   for (let r = 2; r <= 200; r++) {
     ws.getCell(r, 5).dataValidation = { type: 'list', allowBlank: true, formulae: ['"' + P_STAGES.join(',') + '"'] };
     ws.getCell(r, 6).dataValidation = { type: 'list', allowBlank: true, formulae: ['"i owe,waiting,ooc"'] };
+    ws.getCell(r, 7).dataValidation = { type: 'list', allowBlank: true, formulae: ['"yes"'] };
   }
   const buf = await wb.xlsx.writeBuffer();
   const a = document.createElement('a');
@@ -227,6 +229,7 @@ export async function parsePartnerSheet(file) {
     ['tumblr', 'discord'].forEach(k => { if (o[k]) o[k] = o[k].replace(/^@/, ''); });
     if (o.stage) o.stage = P_STAGES.find(s => s === o.stage.toLowerCase()) || '';
     if (o.turn) o.turn = P_TURNS[o.turn.toLowerCase()] ?? '';
+    o.flag = /^(yes|y|true|x|unsure)$/i.test(o.flag || '');
     rows.push(o);
   });
   return rows;
