@@ -463,3 +463,8 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .fixlist .fixtick input { accent-color: #e0504a; }
 .fixlist li.off > span:not(.muted) { opacity: .45; text-decoration: line-through; }
 .fixoff { border-bottom: 1px dotted #888; }
+.ed.discord { max-width: 760px; }
+.dpart { border: 3px double var(--red); padding: 10px 14px; margin-top: 12px; }
+.dpart.sent { border-color: #3a1514; opacity: .7; }
+.dpart .dtext { text-transform: none; margin-top: 8px; max-height: 220px; overflow-y: auto; font-size: 14px; line-height: 1.55; white-space: normal; }
+.ed.discord select { background: #151313; color: var(--ink); border: 1px solid var(--red); margin-left: 6px; }

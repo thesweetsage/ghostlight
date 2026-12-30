@@ -1166,6 +1166,8 @@ document.addEventListener('click', async e => {
   const kind = a.dataset.kind;
   const id = a.dataset.id;
 
+  if (act === 'discord') { discordParts(a.dataset.text || ''); return; }
+  if (act === 'discordpart') { try { await navigator.clipboard.writeText(discordState.parts[Number(a.dataset.i)]); a.textContent = 'copied ✓'; a.closest('.dpart').classList.add('sent'); } catch { toast("couldn't copy"); } return; }
   if (act === 'cancel') { $('#ed').close(); editing = null; editingPost = null; }
   if (act === 'addrow') { const f = editing.fields.find(x => x.key === a.dataset.key); a.previousElementSibling.insertAdjacentHTML('beforeend', rowHtml(f)); a.previousElementSibling.lastElementChild.querySelector('input,textarea,select')?.focus(); }
   if (act === 'rmrow') a.closest('.rw').remove();
@@ -1733,7 +1735,7 @@ function vDesk(id) {
         <details class="desk-ask"${d.feedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary><textarea class="desk-live" data-desk="feedback" data-id="${esc(id)}" rows="3" aria-label="Feedback for Claude" placeholder="e.g. keep her side of the google translate in english, she doesn't speak french. the clerk can answer in french with the english in brackets.">${esc(d.feedback || '')}</textarea><button class="btn" type="button" data-act="deskrecheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
         ${waitingCard(d, 'check')}
         <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the ticked fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
-          <button class="btn" type="button" data-act="copy" data-text="${esc(after)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}" data-which="after">save to thread · i replied</button></div>
+          <button class="btn" type="button" data-act="discord" data-text="${esc(after)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}" data-which="after">save to thread · i replied</button></div>
       </div>${side}</div>${drawer}`;
   }
 
@@ -1848,7 +1850,7 @@ async function deskAction(act, a) {
     toast(a.dataset.which === 'after' ? 'fixes kept' : 'back to your version');
     return render();
   }
-  if (act === 'deskcopy') { const d = deskGet(id); try { await navigator.clipboard.writeText(d.draft || ''); toast('copied'); } catch { toast("couldn't copy"); } }
+  if (act === 'deskcopy') { discordParts(deskGet(id).draft || ''); return; }
   if (act === 'desksave') {
     const d = deskGet(id);
     const text = (a.dataset.which === 'after' && d.fixes ? applyFixes(d.before, d.fixes) : d.draft || '').replace(/\s+$/, '');
@@ -1864,6 +1866,7 @@ async function deskAction(act, a) {
     queueCanon(tt, c, text);
     toast('saved to the thread. waiting on them now');
     location.hash = href('tales', id);
+    discordParts(text, true);
   }
 }
 
@@ -1874,6 +1877,49 @@ function queueCanon(t, thread, text) {
   const x = deskCtx(t);
   const job = { id: store.uid('job'), kind: 'canon', ...deskBundle(t, x), post: text.slice(0, 8000), thread: thread.name };
   queueJob(job, { taleId: t.id, thread: thread.name });
+}
+
+document.addEventListener('change', e => {
+  if (!e.target.matches?.('[data-dlimit]')) return;
+  try { localStorage.setItem('gl.discordLimit', e.target.value); } catch {}
+  discordParts(discordState.text, discordState.saved);
+});
+// ---------- discord: a long reply split into messages that fit ----------
+// It breaks between paragraphs; a paragraph too long for one message breaks
+// between sentences, never in the middle of one.
+function splitForDiscord(text, limit) {
+  const parts = []; let cur = '';
+  const push = (piece, sep) => {
+    if (!cur) { cur = piece; return; }
+    if ((cur + sep + piece).length <= limit) cur += sep + piece; else { parts.push(cur); cur = piece; }
+  };
+  for (const para of String(text).replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(Boolean)) {
+    if (para.length <= limit) { push(para, '\n\n'); continue; }
+    const sentences = para.match(/[^.!?…]+(?:[.!?…]+["'”’*)\]]*|$)\s*/g) || [para];
+    let first = true;
+    for (let sen of sentences) {
+      sen = sen.trim(); if (!sen) continue;
+      while (sen.length > limit) { const cut = sen.lastIndexOf(' ', limit) > 0 ? sen.lastIndexOf(' ', limit) : limit; push(sen.slice(0, cut), first ? '\n\n' : ' '); first = false; sen = sen.slice(cut).trim(); }
+      push(sen, first ? '\n\n' : ' '); first = false;
+    }
+  }
+  if (cur) parts.push(cur);
+  return parts;
+}
+const discordState = { text: '', parts: [], saved: false };
+function discordParts(text, saved = false) {
+  text = String(text || '').trim();
+  if (!text) { toast('nothing to copy yet'); return; }
+  let limit = 2000; try { limit = Number(localStorage.getItem('gl.discordLimit')) || 2000; } catch {}
+  const parts = splitForDiscord(text, limit);
+  Object.assign(discordState, { text, parts, saved });
+  const dlg = $('#ed');
+  dlg.innerHTML = `<div class="ed discord"><h2 class="t">${saved ? 'saved. now for discord.' : 'copy for discord.'}</h2>
+    <div class="head"><span class="muted">${parts.length} message${parts.length === 1 ? '' : 's'}, split between paragraphs.</span><span class="grow"></span>
+      <label class="lbl">discord limit <select data-dlimit aria-label="Discord message limit"><option value="2000"${limit === 2000 ? ' selected' : ''}>2,000 (normal)</option><option value="4000"${limit === 4000 ? ' selected' : ''}>4,000 (nitro)</option></select></label></div>
+    ${parts.map((p, i) => `<div class="dpart"><div class="head"><span class="lbl">part ${i + 1} of ${parts.length}</span><span class="muted">${p.length.toLocaleString('en-GB')} characters</span><span class="grow"></span><button class="btn solid" type="button" data-act="discordpart" data-i="${i}">copy part ${i + 1}</button></div><div class="dtext">${esc(p).replace(/\n/g, '<br>')}</div></div>`).join('')}
+    <div class="foot"><div></div><div><button type="button" class="btn" data-act="cancel">done</button></div></div></div>`;
+  if (!dlg.open) dlg.showModal();
 }
 
 // ---------- the book of canon: what's true in a tale ----------
