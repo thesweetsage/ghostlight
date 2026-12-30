@@ -1160,7 +1160,7 @@ document.addEventListener('click', async e => {
   const act = a.dataset.act;
   if (['canonyes', 'canonno', 'canonall', 'canonnone', 'canondel'].includes(act)) { await canonAction(act, a); return; }
   if (act === 'connsave' || act === 'conntest') { await connAction(act); return; }
-  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave'].includes(act)) { if (act !== 'beatdone') e.preventDefault(); await deskAction(act, a); return; }
+  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
@@ -1458,7 +1458,7 @@ sync.onStatus((s, t) => {
 // and the desk picks the answer up here.
 // the desk lives in this browser and, a moment after you stop typing, in your
 // ghostlight data too (so it syncs with drive); whichever is newer wins
-const DESK_TEXT = ['plan', 'draft', 'ask', 'length', 'threadId'];
+const DESK_TEXT = ['plan', 'draft', 'ask', 'feedback', 'length', 'threadId'];
 const deskLocal = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
 const deskGet = id => { const l = deskLocal(id), r = store.state.desks?.[id]; return r && (r.at || 0) > (l.at || 0) ? { ...l, ...r } : l; };
 const deskTimers = {};
@@ -1591,14 +1591,14 @@ async function takeResult(j, res) {
     const beats = (res.beats || []).map(b => {
       let title = String(b.title || b.beat || ''), body = String(b.body || '');
       if (!body && title.includes('\n')) { body = title.slice(title.indexOf('\n') + 1); title = title.slice(0, title.indexOf('\n')); }
-      return { beat: title.replace(/^#+\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1'), body, points: list(b.points), done: false };
+      return { beat: title.replace(/^#+\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\d+[.)]\s*/, ''), body, points: list(b.points), done: false };
     });
     deskPatch(j.taleId, { job: null, outline: beats, outlineChecks: list(res.checks), outlineIntro: String(res.intro || ''), outlineNote: res.note || '', step: 'write' });
     toast('claude sent the outline');
   }
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', fixNotes: (res.notes || []).map(n => ({ title: String(n.title || ''), body: String(n.body || '') })).filter(n => n.title || n.body), animated: false });
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', feedback: '', fixNotes: (res.notes || []).map(n => ({ title: String(n.title || ''), body: String(n.body || '') })).filter(n => n.title || n.body), animated: false });
     toast(res.fixes?.length ? `claude found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1635,7 +1635,7 @@ function placeFixes(text, fixes) {
 }
 function applyFixes(text, fixes) {
   let s = '', i = 0;
-  fixes.filter(f => f.at >= 0).forEach(f => { s += text.slice(i, f.at) + f.replace; i = f.at + f.find.length; });
+  fixes.filter(f => f.at >= 0 && !f.off).forEach(f => { s += text.slice(i, f.at) + f.replace; i = f.at + f.find.length; });
   return s + text.slice(i);
 }
 // the check view: old words struck through in red, new ones typed in green
@@ -1643,7 +1643,7 @@ function fixHtml(text, fixes, upto = Infinity, typed = Infinity) {
   let s = '', i = 0, k = 0;
   fixes.filter(f => f.at >= 0).forEach(f => {
     s += esc(text.slice(i, f.at));
-    if (k < upto) s += `<del>${esc(f.find)}</del><ins>${esc(f.replace)}</ins>`;
+    if (k < upto) s += f.off ? `<span class="fixoff" title="you turned this fix off">${esc(f.find)}</span>` : `<del>${esc(f.find)}</del><ins>${esc(f.replace)}</ins>`;
     else if (k === upto) s += `<del>${esc(f.find)}</del><ins>${esc(f.replace.slice(0, typed))}</ins><span class="caret"></span>`;
     else s += esc(f.find);
     i = f.at + f.find.length; k++;
@@ -1729,8 +1729,10 @@ function vDesk(id) {
     return top + `<div class="desk-grid write">
       <div><div class="head"><span class="lbl">✦ ${d.animated ? 'claude\'s fixes' : 'fixing as you watch'}</span><span class="muted">red: taken out · green: put in</span><span class="grow"></span><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button></div>
         <div class="desk-ed fixview" id="fixview">${d.animated ? fixHtml(d.before, d.fixes) : esc(d.before).replace(/\n/g, '<br>')}</div>
-        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<ol class="fixlist">${d.fixes.map(f => `<li class="${d.animated ? 'done' : ''}"><span class="lbl">${esc(f.kind)}</span><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>
-        <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
+        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<p class="muted" style="margin:4px 0 8px">untick any fix you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => `<li class="${d.animated ? 'done' : ''}${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this fix"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>
+        <details class="desk-ask"${d.feedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary><textarea class="desk-live" data-desk="feedback" data-id="${esc(id)}" rows="3" aria-label="Feedback for Claude" placeholder="e.g. keep her side of the google translate in english, she doesn't speak french. the clerk can answer in french with the english in brackets.">${esc(d.feedback || '')}</textarea><button class="btn" type="button" data-act="deskrecheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
+        ${waitingCard(d, 'check')}
+        <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the ticked fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
           <button class="btn" type="button" data-act="copy" data-text="${esc(after)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}" data-which="after">save to thread · i replied</button></div>
       </div>${side}</div>${drawer}`;
   }
@@ -1821,6 +1823,24 @@ async function deskAction(act, a) {
     if (!x.muse) return;
     const job = { id: store.uid('job'), kind: 'voice', character: x.muse.name, profile: [x.muse.personality, x.muse.bio, ...(x.muse.stats || []).map(s => `${s.k}: ${s.v}`)].filter(Boolean).join('\n\n').slice(0, 6000), current_card: x.muse.voice || {} };
     if (await queueJob(job, { taleId: id, museId: x.muse.id })) toast(`queued. in claude, say "${ASK}"`);
+  }
+  if (act === 'fixtoggle') {
+    const d = deskGet(id), f = d.fixes?.[Number(a.dataset.i)];
+    if (!f) return;
+    f.off = !a.checked; deskSet(id, d);
+    a.closest('li').classList.toggle('off', f.off);
+    const el = $('#fixview'); if (el && d.animated) el.innerHTML = fixHtml(d.before, d.fixes);
+    const cp = $('.desk-acts [data-act=copy]'); if (cp) cp.dataset.text = applyFixes(d.before, d.fixes);
+    return;
+  }
+  if (act === 'deskrecheck') {
+    const d = deskGet(id), fb = (d.feedback || '').trim();
+    if (!fb) { toast('write what claude should change first'); return; }
+    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.before, ask: (d.ask || '').trim(), feedback: fb,
+      feedback_rules: "Diana read your last check (previous_fixes; the ones she unticked have off: true) and wrote feedback. Redo the check of the same draft following her feedback exactly. Keep the fixes she left ticked unless the feedback changes them, drop the ones she unticked unless the feedback asks for them back.",
+      previous_fixes: d.fixes.map(f => ({ find: f.find, replace: f.replace, kind: f.kind, why: f.why, off: !!f.off })) };
+    if (await queueJob(job, { taleId: id, draft: d.before })) { deskPatch(id, { job: { id: job.id, kind: 'check' } }); render(); }
+    return;
   }
   if (act === 'deskkeep') {
     const d = deskGet(id);

@@ -459,3 +459,7 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .desk-ask textarea { display: block; box-sizing: border-box; width: 100%; min-height: 70px; margin-top: 6px; }
 .fixnote { margin-top: 14px; border-top: 1px solid var(--red); padding-top: 10px; } .fixnote .bbody { margin-left: 0; }
 .desk-ask textarea { background: #151313; color: var(--ink); border: 1px solid var(--red); padding: 8px 10px; font: inherit; font-size: 14px; }
+.fixlist .fixtick { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+.fixlist .fixtick input { accent-color: #e0504a; }
+.fixlist li.off > span:not(.muted) { opacity: .45; text-decoration: line-through; }
+.fixoff { border-bottom: 1px dotted #888; }
