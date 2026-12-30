@@ -167,9 +167,25 @@ export async function parseMuseSheet(file) {
 const P_COLS = [
   ['name', 'name', 22], ['tumblr', 'tumblr handle', 22], ['discord', 'discord handle', 22],
   ['platform', 'where we write now', 18], ['stage', 'stage', 18], ['turn', 'whose turn', 16], ['flag', 'unsure fit', 12],
+  ['pronouns', 'pronouns', 14], ['age', 'age', 8], ['where', 'where they live', 18], ['tz', 'time zone', 14], ['job', 'job', 20], ['pets', 'pets', 16],
   ['about', 'about them (one per line)', 50], ['prefs', 'their preferences', 50]
 ];
 const P_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
+// the quick facts on a partner's "about them", and the sheet column each comes from
+export const P_FACTS = [['pronouns', 'pronouns'], ['age', 'age'], ['where', 'where / timezone'], ['job', 'job'], ['pets', 'pets']];
+// "EST", "GMT", "new york" or a full zone like America/New_York
+const TZ_WORDS = { est: 'America/New_York', edt: 'America/New_York', et: 'America/New_York', eastern: 'America/New_York', 'new york': 'America/New_York',
+  cst: 'America/Chicago', cdt: 'America/Chicago', ct: 'America/Chicago', central: 'America/Chicago', mst: 'America/Denver', mdt: 'America/Denver', mountain: 'America/Denver',
+  pst: 'America/Los_Angeles', pdt: 'America/Los_Angeles', pt: 'America/Los_Angeles', pacific: 'America/Los_Angeles',
+  gmt: 'Europe/London', bst: 'Europe/London', uk: 'Europe/London', london: 'Europe/London', ireland: 'Europe/Dublin', wet: 'Europe/Lisbon', portugal: 'Europe/Lisbon',
+  cet: 'Europe/Paris', cest: 'Europe/Paris', eet: 'Europe/Athens', ist: 'Asia/Kolkata', jst: 'Asia/Tokyo', aest: 'Australia/Sydney', aedt: 'Australia/Sydney', nzst: 'Pacific/Auckland' };
+export function toZone(v) {
+  const t = String(v || '').trim();
+  if (!t) return '';
+  const w = TZ_WORDS[t.toLowerCase()];
+  if (w) return w;
+  try { new Intl.DateTimeFormat('en', { timeZone: t.replace(/ /g, '_') }); return t.replace(/ /g, '_'); } catch { return ''; }
+}
 const P_TURNS = { 'i owe a reply': 'me', 'i owe': 'me', 'waiting on them': 'them', 'waiting': 'them', 'chatting ooc': 'ooc', 'ooc': 'ooc' };
 
 export async function downloadPartnerSheet() {
@@ -188,6 +204,8 @@ export async function downloadPartnerSheet() {
     'stage: getting to know, plotting, writing, on hiatus or ended.',
     'whose turn: i owe, waiting, ooc, or empty.',
     'unsure fit: yes if you\'re not sure they\'re a good match, otherwise empty.',
+    'pronouns, age, where they live, job, pets: these fill the quick facts on "about them".',
+    'time zone: EST, CST, MST, PST, GMT, CET, AEST, or a city zone like America/New_York. it gives them a clock in ghostlight.',
     'about them: one fact per line (alt+enter in excel), e.g. 31, front-end developer, 3 dogs.',
     'import it on the partners page with "import partners". anyone already in ghostlight (same name or handle) only gets the details they\'re missing; nothing you wrote is overwritten.'
   ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; if (i === 0) c.font = { bold: true, size: 14 }; });
@@ -230,6 +248,7 @@ export async function parsePartnerSheet(file) {
     if (o.stage) o.stage = P_STAGES.find(s => s === o.stage.toLowerCase()) || '';
     if (o.turn) o.turn = P_TURNS[o.turn.toLowerCase()] ?? '';
     o.flag = /^(yes|y|true|x|unsure)$/i.test(o.flag || '');
+    if (o.tz) o.tz = toZone(o.tz);
     rows.push(o);
   });
   return rows;

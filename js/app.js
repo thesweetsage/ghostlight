@@ -1305,6 +1305,7 @@ document.addEventListener('change', async e => {
 });
 
 // ---------- partners in bulk ----------
+const sheetFacts = r => ms.P_FACTS.filter(([k]) => r[k]).map(([k, label]) => ({ k: label, v: r[k] }));
 document.addEventListener('change', async e => {
   if (e.target.id !== 'partnerimport') return;
   const f = e.target.files[0];
@@ -1324,9 +1325,15 @@ document.addEventListener('change', async e => {
         let changed = false;
         ['tumblr', 'discord', 'platform', 'stage', 'turn', 'about', 'prefs'].forEach(k => { if (r[k] && !x[k]) { x[k] = r[k]; changed = true; } });
         if (r.flag && !x.flag) { x.flag = true; changed = true; }
+        if (r.tz && !x.tz) { x.tz = r.tz; changed = true; }
+        const facts = sheetFacts(r);
+        if (facts.length) {
+          x.aboutFacts = [...(x.aboutFacts || [])];
+          facts.forEach(f => { const have = x.aboutFacts.find(g => g.k === f.k); if (!have) { x.aboutFacts.push(f); changed = true; } else if (!have.v) { have.v = f.v; changed = true; } });
+        }
         if (changed) { if (r.turn && x.turn === r.turn) x.turnAt = Date.now(); await store.save('partners', x); updated++; updNames.push(x.name); }
       } else {
-        await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: !!r.flag, about: r.about || '', prefs: r.prefs || '', notes: '' });
+        await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: !!r.flag, tz: r.tz || '', aboutFacts: sheetFacts(r), about: r.about || '', prefs: r.prefs || '', notes: '' });
         added++; newNames.push(r.name);
       }
     }
