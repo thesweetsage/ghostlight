@@ -170,7 +170,7 @@ const P_COLS = [
   ['pronouns', 'pronouns', 14], ['age', 'age', 8], ['where', 'where they live', 18], ['tz', 'time zone', 14], ['job', 'job', 20], ['pets', 'pets', 16],
   ['about', 'about them (one per line)', 50], ['prefs', 'their preferences', 50]
 ];
-const P_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
+const P_STAGES = ['getting to know', 'plotting', 'character creation', 'writing', 'on hiatus', 'ended'];
 // the quick facts on a partner's "about them", and the sheet column each comes from
 export const P_FACTS = [['pronouns', 'pronouns'], ['age', 'age'], ['where', 'where / timezone'], ['job', 'job'], ['pets', 'pets']];
 // "EST", "GMT", "new york" or a full zone like America/New_York
@@ -201,7 +201,7 @@ export async function downloadPartnerSheet() {
     'one row per partner on the "partners" tab. only the name is required; leave anything you don\'t know empty.',
     'tumblr handle: their blog name (e.g. skeleton-rps). discord handle: their discord username.',
     'where we write now: tumblr, discord, or anything else.',
-    'stage: getting to know, plotting, writing, on hiatus or ended.',
+    'stage: getting to know, plotting, character creation, writing, on hiatus or ended.',
     'whose turn: i owe, waiting, ooc, or empty.',
     'unsure fit: yes if you\'re not sure they\'re a good match, otherwise empty.',
     'pronouns, age, where they live, job, pets: these fill the quick facts on "about them".',

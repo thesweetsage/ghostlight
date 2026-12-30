@@ -6,7 +6,7 @@ import * as ms from './musesheet.js';
 import * as sd from './sheetdoc.js';
 
 // ---------- constants ----------
-const PARTNER_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
+const PARTNER_STAGES = ['getting to know', 'plotting', 'character creation', 'writing', 'on hiatus', 'ended'];
 const TALE_STAGES = ['getting to know', 'plotting', 'character creation', 'starter', 'active', 'on hiatus', 'finished'];
 // how quickly I reply: days after their reply
 const PACES = [{ v: '', l: 'no set pace' }, { v: '0', l: 'same day' }, { v: '1', l: '1 day' }, { v: '2', l: '2 days' }, { v: '3', l: '3 days' }, { v: '5', l: '5 days' }, { v: '7', l: '7 days' }];
@@ -712,17 +712,35 @@ function aboutThem(p) {
 // their blog, from a handle like "skeleton-rps", "@skeleton-rps" or a full link
 const tumblrUrl = h => /^https?:\/\//.test(h) ? h : `https://${String(h).replace(/^@/, '').replace(/\.tumblr\.com.*$/, '').trim()}.tumblr.com`;
 
+// ---------- the plate: the framed top of a tale or partner page, under a rose garland ----------
+function plate(label, title, vine, boxes) {
+  return `<section class="plate"><img class="garland" src="img/garland.webp" alt="">
+    <div class="plate-in"><div class="plate-lbl">${label}</div><h1 class="t plate-t">${title}</h1>
+    <img class="vine" src="img/${vine}.webp" alt=""><div class="plate-boxes">${boxes}</div></div></section>`;
+}
+const pbox = (label, val, sub = '', hot = false) => `<div class="pbox${hot ? ' hot' : ''}"><span class="lbl">${label}</span><div class="v">${val}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</div>`;
+const turnBox = (x, partner, extra = '') => {
+  const tn = x.turn || '', due = tn === 'me' ? dueOf(x, partner) : null;
+  const sub = tn === 'me' ? (due ? 'due ' + esc(tr.niceDate(due.date)) : '') : x.last ? 'last reply ' + esc(ago(x.last)) : '';
+  return pbox('turn', esc(TURNS[tn]), [sub, extra].filter(Boolean).join(' · '), tn === 'me');
+};
+
 function vPartner(id) {
   const p = store.get('partners', id);
   if (!p) return notFound();
   const chars = charsOf(id), threads = talesOf(id);
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
   const live = threads.filter(t => t.stage !== 'finished'), done = threads.filter(t => t.stage === 'finished');
+  const pt = turnOf(p);
+  const handles = [p.tumblr ? `<a class="keep" href="${esc(tumblrUrl(p.tumblr))}" target="_blank" rel="noopener">${esc(p.tumblr)}</a> <span class="muted">tumblr</span>` : '', p.discord ? `<span class="keep">${esc(p.discord)}</span> <span class="muted">discord</span> <button class="add mini-btn" type="button" data-act="copy" data-text="${esc(p.discord)}">copy</button>` : ''].filter(Boolean).join('<br>') || '<span class="muted">not set</span>';
+  const owe = openTales(id).filter(t => t.turn === 'me').length;
+  const at = PARTNER_STAGES.indexOf(p.stage);
   return `<a class="back" href="${isEnded(p) ? '#/archive' : '#/partners'}">‹ ${isEnded(p) ? 'archive' : 'all partners'}</a>
-    <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc(p.platform ? 'writing on ' + p.platform + '.' : 'a writing partner.')}</div>
-    ${p.tumblr || p.discord ? `<div class="head" style="margin-bottom:12px">${p.tumblr ? `<span class="chip">tumblr</span> <a class="keep" href="${esc(tumblrUrl(p.tumblr))}" target="_blank" rel="noopener">${esc(p.tumblr)}</a>` : ''}${p.discord ? `<span class="chip" style="margin-left:${p.tumblr ? '14px' : '0'}">discord</span> <span class="keep">${esc(p.discord)}</span> <button class="add" type="button" data-act="copy" data-text="${esc(p.discord)}" style="min-height:32px;padding:3px 10px">copy</button>` : ''}</div>` : ''}
-    ${p.tz ? `<div class="head" style="margin-bottom:12px"><span class="chip">their time</span> ${theirTime(p, true)}</div>` : ''}
-    <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div>${openTales(id).length ? `<p class="lbl" style="margin-top:12px">reply pace: ${esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')}</p>` : replyByBar('partners', p, null)}</section>
+    ${plate([p.platform ? 'writing on ' + esc(p.platform) : 'a writing partner', p.tz ? 'their time ' + theirTime(p, true) : '', p.flag ? '<span class="chip warn">unsure fit</span>' : ''].filter(Boolean).join(' · '), esc(p.name) + '.', 'vine-heart',
+      pbox('handles', handles) + pbox('stage', esc(p.stage || 'not set')) + pbox('pace', esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')) + turnBox({ ...p, turn: pt.turn, last: pt.last }, null, owe ? `${owe} tale${owe === 1 ? '' : 's'} waiting on me` : ''))}
+    <div class="plate-acts">${quick('partners', p)}${editBtn('partners', id)}</div>
+    ${openTales(id).length ? '' : replyByBar('partners', p, null)}
+    ${sec('where we are.', 'tap a stage to move them along.', `<ol class="steps" aria-label="Partner stage">${PARTNER_STAGES.map((st, k) => `<li class="${k === at ? 'now' : k < at ? 'done' : ''}"${k === at ? ' aria-current="step"' : ''}><button type="button" data-act="setstage" data-id="${esc(id)}" data-stage="${esc(st)}">${esc(st)}</button></li>`).join('')}</ol>${at === PARTNER_STAGES.length - 1 ? '<p class="muted" style="margin-top:10px">ended partners live in the archive.</p>' : ''}`)}
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
       ${sec('tales.', "what we're writing.", (live.length ? `<div class="list" data-order="tales">${live.map(taleRow).join('')}</div>` : `<p class="empty">${done.length ? 'nothing open right now.' : 'no tales yet.'}</p>`) + (done.length ? `<details class="arch"><summary>finished tales (${done.length})</summary><div class="list">${done.map(taleRow).join('')}</div></details>` : '') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
@@ -838,20 +856,17 @@ function vTale(id) {
   const t = store.get('tales', id);
   if (!t) return notFound();
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId), pl = store.get('plots', t.plotId);
-  const at = TALE_STAGES.indexOf(t.stage);
   const chapters = chaptersOf(id);
+  const nodes = chapters.map((c, k) => `<a class="node${k === chapters.length - 1 ? ' now' : ''}" href="${href('threads', c.id)}"><span class="dot">${ROMAN(k + 1)}</span><span class="nm">${esc(c.name.replace(/\.$/, ''))}</span></a>`).join('')
+    + `<button class="node add-node" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'><span class="dot">+</span><span class="nm">next thread</span></button>`;
+  const done = t.stage === 'finished';
   return `<a class="back" href="#/tales">‹ all tales</a>
-    <section><div class="head"><div class="grow"><h1 class="t">${esc(t.name)}.</h1></div>${editBtn('tales', id, 'edit tale')}</div><div class="sub">${p ? 'a tale with ' + esc(p.name) + '.' : 'a tale.'}</div>
-    <div class="grid4">
-      <div><span class="chip">with</span><div style="margin-top:6px">${p ? link('partners', p.id, p.name) + (t.platform ? ` · ${esc(t.platform)}` : '') : '<span class="muted">not set</span>'}</div></div>
-      <div><span class="chip">pairing</span><div style="margin-top:6px">${r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>'}</div></div>
-      <div><span class="chip">plot</span><div style="margin-top:6px">${pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>'}</div></div>
-      <div><span class="chip">turn</span><div style="margin-top:6px">${esc(TURNS[t.turn || ''])}${t.last ? `<br><span class="muted">last reply ${esc(ago(t.last))}</span>` : ''}</div></div>
-    </div>
-    ${t.link ? `<p style="margin-top:14px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}
-    ${replyByBar('tales', t, p)}</section>
-    ${sec('where we are.', 'the whole tale, stage by stage.', `<ol class="stages" aria-label="Tale stages" style="grid-template-columns:repeat(${TALE_STAGES.length},minmax(0,1fr))">${TALE_STAGES.map((s, i) => `<li class="${i === at ? 'now' : i < at ? 'done' : ''}"${i === at ? ' aria-current="step"' : ''}>${s}</li>`).join('')}</ol>
-      <div class="head" style="margin-top:14px">${quick('tales', t)}<button class="btn" type="button" data-act="nextstage" data-id="${esc(id)}">move to next stage</button></div>`)}
+    ${plate([p ? 'a tale with ' + esc(p.name) : 'a tale', t.platform ? 'on ' + esc(t.platform) : '', done ? 'finished' : ''].filter(Boolean).join(' · '), esc(t.name) + '.', 'vine-rose',
+      pbox('with', p ? link('partners', p.id, p.name) : '<span class="muted">not set</span>') + pbox('pairing', r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>') + pbox('plot', pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>') + turnBox(t, p))}
+    <nav class="tline" aria-label="Threads in this tale">${nodes}</nav>
+    <div class="plate-acts">${quick('tales', t)}${editBtn('tales', id, 'edit tale')}<button class="btn" type="button" data-act="finishtale" data-id="${esc(id)}">${done ? 'reopen tale' : 'finish tale'}</button></div>
+    ${t.link ? `<p style="text-align:center;margin-top:12px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}
+    ${replyByBar('tales', t, p)}
     <section><div class="head"><div class="grow"><h2 class="t">threads.</h2></div><button class="btn solid" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'>+ new thread</button></div><div class="sub">chapter by chapter.</div>
       ${chapters.length ? `<ol class="chapters" reversed>${chapters.map((c, i) => `<li><a class="ch" href="${href('threads', c.id)}"><span class="num">${ROMAN(i + 1)}.</span><span><span class="t" style="font-size:22px;display:block">${esc(c.name)}.</span>${c.description ? `<span style="display:block">${esc(c.description)}</span>` : ''}</span><span class="muted" style="text-align:right;font-size:13px">${(c.posts || []).length} post${(c.posts || []).length === 1 ? '' : 's'}<br>${esc(span(c))}</span></a></li>`).reverse().join('')}</ol>
       <div class="head" style="margin-top:12px"><span class="lbl">download the whole tale:</span><button class="add" type="button" data-act="taledocx" data-id="${esc(id)}">word</button><button class="add" type="button" data-act="talepdf" data-id="${esc(id)}">pdf</button></div>` : '<p class="empty">no threads yet. each scene, from start to end, is a thread.</p>'}
@@ -1149,6 +1164,17 @@ document.addEventListener('click', async e => {
     await store.save(kind, x);
     await matchTurns(kind, x, prevTurn);
     toast(act === 'replied' ? 'marked as waiting on them' : 'your turn');
+  }
+  if (act === 'setstage') {
+    const x = structuredClone(store.get('partners', id));
+    x.stage = a.dataset.stage; await store.save('partners', x);
+    toast(x.stage === 'ended' ? 'ended: moved to the archive' : 'now: ' + x.stage);
+  }
+  if (act === 'finishtale') {
+    const x = structuredClone(store.get('tales', id));
+    x.stage = x.stage === 'finished' ? 'active' : 'finished';
+    await store.save('tales', x); await matchTurns('tales', x);
+    toast(x.stage === 'finished' ? 'finished: moved to the archive' : 'reopened');
   }
   if (act === 'nextstage') {
     const x = structuredClone(store.get('tales', id));
