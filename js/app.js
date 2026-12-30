@@ -571,7 +571,7 @@ function vDashboard() {
   const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active tales', '#/tales?stage=active']];
   const muses = store.all('muses');
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
-  return `${plate('where every story stands', 'the ledger.', 'vine-rose', tallies.map(([n, l, h], k) => pboxA(h, l, n, '', k === 0 && n > 0)).join(''))}
+  return `${plateS('where every story stands', 'the ledger.', 'vine-rose', tallies.map(([n, l, h], k) => pboxA(h, l, n, '', k === 0 && n > 0)).join(''))}
     ${calendarSection()}
     ${todoSection()}
     ${secv('your turn.', 'replies i owe.', owe.length ? `<div class="list framed" data-order="partners">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
@@ -587,7 +587,7 @@ function vMuses() {
   const muses = store.all('muses');
   const inTales = muses.filter(m => relsOfMuse(m.id).some(r => liveTales().some(t => t.relationshipId === r.id))).length;
   const voiced = muses.filter(m => m.voice && Object.values(m.voice).some(Boolean)).length;
-  return `${plate('every one of my ocs', 'muses.', 'vine-swirl', pboxA('#/muses', 'muses', muses.length) + pbox('in tales', inTales) + pbox('free', muses.length - inTales, 'not in a tale') + pbox('voice cards', voiced))}
+  return `${plateS('every one of my ocs', 'muses.', 'vine-swirl', pboxA('#/muses', 'muses', muses.length) + pbox('in tales', inTales) + pbox('free', muses.length - inTales, 'not in a tale') + pbox('voice cards', voiced))}
     <section><div class="plate-acts" style="margin-top:0">
       <button class="add" type="button" data-act="sheettemplate">download blank sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import a muse sheet<input type="file" class="sheetimport" data-kind="muses" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
@@ -693,7 +693,7 @@ function vPartners(q) {
   if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
   const all = livePartners(), nOwe = all.filter(p => turnOf(p).turn === 'me').length;
-  return `${plate("who's writing with me · drag ⋮⋮ to put the ones that matter most first", 'partners.', 'vine-heart',
+  return `${plateS("who's writing with me · drag ⋮⋮ to put the ones that matter most first", 'partners.', 'vine-heart',
       pboxA('#/partners', 'partners', all.length, stage || turn ? list.length + ' shown here' : '') + pboxA('#/partners?turn=me', 'i owe', nOwe, '', nOwe > 0) + pboxA('#/partners?turn=them', 'waiting', all.filter(p => turnOf(p).turn === 'them').length) + pboxA('#/partners?stage=plotting', 'plotting', all.filter(p => p.stage === 'plotting').length))}
     <section><div class="plate-acts" style="margin-top:0">
       <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
@@ -720,11 +720,12 @@ function aboutThem(p) {
 const tumblrUrl = h => /^https?:\/\//.test(h) ? h : `https://${String(h).replace(/^@/, '').replace(/\.tumblr\.com.*$/, '').trim()}.tumblr.com`;
 
 // ---------- the plate: the framed top of a tale or partner page, under a rose garland ----------
-function plate(label, title, vine, boxes) {
-  return `<section class="plate"><img class="garland" src="img/garland.webp" alt="">
+function plate(label, title, vine, boxes, slim = false) {
+  return `<section class="plate${slim ? ' slim' : ''}"><img class="garland" src="img/garland.webp" alt="">
     <div class="plate-in"><div class="plate-lbl">${label}</div><h1 class="t plate-t">${title}</h1>
     <img class="vine" src="img/${vine}.webp" alt=""><div class="plate-boxes">${boxes}</div></div></section>`;
 }
+const plateS = (label, title, vine, boxes) => plate(label, title, vine, boxes, true);
 const pboxA = (url, label, val, sub = '', hot = false) => `<a class="pbox${hot ? ' hot' : ''}" href="${url}"><span class="lbl">${label}</span><div class="v">${val}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</a>`;
 const pbox = (label, val, sub = '', hot = false) => `<div class="pbox${hot ? ' hot' : ''}"><span class="lbl">${label}</span><div class="v">${val}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</div>`;
 const turnBox = (x, partner, extra = '') => {
@@ -810,7 +811,7 @@ function vPlots(q) {
   const status = q.get('status') || '';
   const list = store.all('plots').filter(p => !status || (p.status || 'wanted') === status);
   const all = store.all('plots'), st = v => all.filter(p => (p.status || 'wanted') === v).length;
-  return `${plate("the stories, and who's telling them with me", 'plots.', 'vine-lace',
+  return `${plateS("the stories, and who's telling them with me", 'plots.', 'vine-lace',
       pboxA('#/plots', 'plots', all.length) + pboxA('#/plots?status=wanted', 'wanted', st('wanted')) + pboxA('#/plots?status=' + encodeURIComponent('in progress'), 'in progress', st('in progress')) + pbox('tropes', new Set(all.flatMap(p => p.tags || [])).size))}
     <section><div class="plate-acts" style="margin-top:0">${newBtn('plots', '+ new plot')}</div>
     <nav class="tabs center" aria-label="Filter plots" style="margin-bottom:16px"><a class="tab${!status ? ' on' : ''}" href="#/plots">all</a>${PLOT_STATUS.map(s => `<a class="tab${status === s ? ' on' : ''}" href="#/plots?status=${encodeURIComponent(s)}">${s}</a>`).join('')}</nav>
@@ -847,7 +848,7 @@ function vTales(q) {
   const extra = turn ? byPriority('partners', livePartners()).filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
   const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/tales${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
   const all = liveTales(), nOwe = all.filter(t => t.turn === 'me').length;
-  return `${plate('every story, thread by thread · drag ⋮⋮ to put the ones that matter most first', 'tales.', 'vine-branch',
+  return `${plateS('every story, thread by thread · drag ⋮⋮ to put the ones that matter most first', 'tales.', 'vine-branch',
       pboxA('#/tales', 'tales', all.length, stage || turn ? list.length + ' shown here' : '') + pboxA('#/tales?turn=me', 'i owe', nOwe, '', nOwe > 0) + pboxA('#/tales?turn=them', 'waiting', all.filter(t => t.turn === 'them').length) + pbox('threads', all.reduce((n, t) => n + chaptersOf(t.id).length, 0), 'written so far'))}
     <section><div class="plate-acts" style="margin-top:0">${newBtn('tales', '+ new tale')}</div>
     <nav class="tabs center" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.filter(s => s !== 'finished').map(s => tab(s, 'stage', s)).join('')}<a class="tab" href="#/archive">finished ›</a></nav>
@@ -1032,7 +1033,7 @@ function vArchive() {
   const partners = store.all('partners').filter(isEnded).sort(upd);
   const tales = store.all('tales').filter(isArchived).sort(upd);
   const posts = tales.reduce((n, t) => n + chaptersOf(t.id).reduce((m, c) => m + (c.posts || []).length, 0), 0);
-  return `${plate('finished tales and ended partners', 'archive.', 'vine-heart', pbox('finished', tales.length) + pbox('ended', partners.length) + pbox('posts kept', posts) + pbox('since', tales.concat(partners).map(x => x.createdAt).filter(Boolean).map(d => new Date(d).getFullYear()).sort()[0] || '·'))}
+  return `${plateS('finished tales and ended partners', 'archive.', 'vine-heart', pbox('finished', tales.length) + pbox('ended', partners.length) + pbox('posts kept', posts) + pbox('since', tales.concat(partners).map(x => x.createdAt).filter(Boolean).map(d => new Date(d).getFullYear()).sort()[0] || '·'))}
     <section><p class="muted" style="text-align:center">a tale lands here when you set it to finished, and a partner when you set them to ended (their tales come along). change the stage back to bring them out again.</p></section>
     ${secv('finished tales.', 'the stories we told.', tales.length ? `<div class="list framed">${tales.map(taleRow).join('')}</div>` : '<p class="empty">nothing finished yet.</p>')}
     ${secv('ended partners.', 'who i used to write with.', partners.length ? `<div class="list framed">${partners.map(partnerRow).join('')}</div>` : '<p class="empty">nobody here.</p>')}`;

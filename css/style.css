@@ -424,3 +424,15 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 @media (max-width: 640px) { .tdots { display: none; } .list.framed > .item .nm { font-size: 22px; } }
 .secv > .sub { background: none; text-align: center; color: var(--dim); font-size: 13px; padding: 0; margin: 0 0 14px; }
 .list.framed > .item .nm { font-size: 24px; line-height: 1.15; }
+/* list pages: a slimmer plate and smaller names */
+.plate.slim .garland { height: 80px; object-fit: cover; object-position: top; margin-bottom: 6px; }
+.plate.slim .plate-in { padding: 0 18px 16px; }
+.plate.slim .plate-lbl { font-size: 11px; }
+.plate.slim .plate-t { font-size: clamp(28px, 3.4vw, 36px); margin-top: 4px; line-height: 1.2; }
+.plate.slim .vine { width: min(40%, 300px); margin: -2px auto 8px; }
+.plate.slim .pbox { padding: 6px 12px; }
+.plate.slim .pbox .v { font-size: 18px; margin-top: 0; }
+.list.framed > .item .nm { font-size: 19px; line-height: 1.2; }
+.secv > h2.t { font-size: 28px; }
+.secv > .vine-s { width: min(34%, 220px); }
+@media (max-width: 640px) { .list.framed > .item .nm { font-size: 18px; } }
