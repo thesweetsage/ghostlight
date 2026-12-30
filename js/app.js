@@ -1526,7 +1526,11 @@ function sheetText(kind, x) {
 }
 
 // what Claude gets with every job: the whole thread, both character sheets, the tale and what's true so far
-const READ_FIRST = "Work only from what is in this job: the whole thread (full_thread), both character sheets and the book of canon. Read all of it before answering. Don't use details remembered from other chats or other tales; if something isn't here, it isn't canon.";
+const READ_FIRST = "Work only from what is in this job: the whole thread (full_thread), both character sheets and the book of canon. Read all of it before answering. Don't use details remembered from other chats or other tales; if something isn't here, it isn't canon. "
+  + "How Diana wants outlines: write every note in past tense, third person, the way her posts are written (\"She noticed he drove without a GPS, like someone who knew the town.\"), never present tense. Use full sentences with real detail: what her character noticed, thought and felt, and why, tied to her sheet, her history and earlier posts. "
+  + "Dialogue options are complete lines in quotes that she could actually say, each a full sentence or two, offered as alternatives (\"It's the post office on cours du Président Kennedy. You can just drop me there.\"). Never send short tag phrases or labels like 'one ring, then done' or 'worthy of Beau'. "
+  + "Group each beat under **bold** labels, use \"- \" bullets, say where to slow down for the emotional beat, end on an opening for the partner, and list 'things to keep straight' at the end. "
+  + "If send_outline only takes 'beat' and 'phrases', put the whole beat in 'beat': its title on the first line, then the notes in simple markdown on the lines after, and leave 'phrases' empty.";
 function deskBundle(t, x) {
   const clip = (s, n) => String(s || '').slice(0, n);
   const v = x.muse?.voice || {};
@@ -1584,7 +1588,11 @@ async function pollJobs() {
 async function takeResult(j, res) {
   if (j.kind === 'outline') {
     const list = v => (Array.isArray(v) ? v : []).map(String).filter(Boolean);
-    const beats = (res.beats || []).map(b => ({ beat: String(b.title || b.beat || ''), body: String(b.body || ''), points: list(b.points), phrases: list(b.dialogue || b.phrases), done: false }));
+    const beats = (res.beats || []).map(b => {
+      let title = String(b.title || b.beat || ''), body = String(b.body || '');
+      if (!body && title.includes('\n')) { body = title.slice(title.indexOf('\n') + 1); title = title.slice(0, title.indexOf('\n')); }
+      return { beat: title.replace(/^#+\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1'), body, points: list(b.points), done: false };
+    });
     deskPatch(j.taleId, { job: null, outline: beats, outlineChecks: list(res.checks), outlineIntro: String(res.intro || ''), outlineNote: res.note || '', step: 'write' });
     toast('claude sent the outline');
   }
@@ -1701,7 +1709,7 @@ function vDesk(id) {
   const outline = (d.outline || []).length ? `<div class="outline-scroll">${d.outlineIntro ? `<p class="muted">${esc(d.outlineIntro)}</p>` : ''}<ol class="beats">${d.outline.map((b, i) => `<li class="${b.done ? 'done' : ''}"><label><input type="checkbox" data-act="beatdone" data-id="${esc(id)}" data-i="${i}"${b.done ? ' checked' : ''}><span class="bt"><span class="bn">${i + 1}.</span> ${esc(b.beat)}</span></label>
       ${b.body ? `<div class="bbody">${miniMd(b.body)}</div>` : ''}
       ${(b.points || []).length ? `<ul class="bpts">${b.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
-      ${(b.phrases || []).length ? `<div class="bdlg"><span class="lbl">dialogue options</span><ul>${b.phrases.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}</li>`).join('')}</ol>
+</li>`).join('')}</ol>
     ${checks.length ? `<div class="bchecks"><span class="lbl">things to keep straight</span><ul>${checks.map(c => `<li>${miniInline(c)}</li>`).join('')}</ul></div>` : ''}
     ${d.outlineNote ? `<p class="muted">${esc(d.outlineNote)}</p>` : ''}</div>`
     : '<p class="empty">no outline yet.</p>';
@@ -1709,7 +1717,7 @@ function vDesk(id) {
   const VOICE = [['talks', 'how they talk'], ['habits', 'words & habits'], ['never', 'never says'], ['tells', 'tells (lying, upset)'], ['calls', 'what they call people']];
   const side = `<aside class="desk-side">
     <div class="pane"><div class="lbl">claude's outline</div><h2 class="t desk-h">the beats.</h2>${outline}
-      <p class="muted" style="margin-top:8px">outline and phrase ideas only. you write the post.</p>
+      <p class="muted" style="margin-top:8px">notes and options only. you write the post.</p>
       <button class="add" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="plan">‹ change the plan</button></div>
     <details class="pane voice"><summary class="lbl">voice card: ${esc(mine)}</summary>
       ${x.muse ? VOICE.map(([k, l]) => `<label><span class="lbl">${l}</span><input type="text" data-voice="${k}" data-muse="${esc(x.muse.id)}" value="${esc(v[k] || '')}"></label>`).join('') + `<button class="add" type="button" data-act="deskvoice" data-id="${esc(id)}">✦ ask claude to draft it</button>` : '<p class="muted">link this tale to a pairing to get a voice card.</p>'}
@@ -1731,7 +1739,7 @@ function vDesk(id) {
     <div><div class="head"><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button><span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
       <textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
       ${waitingCard(d, 'check')}
-      <label class="desk-ask"><span class="lbl">ask claude something with the check (optional)</span><textarea class="desk-live" data-desk="ask" data-id="${esc(id)}" rows="2" placeholder="e.g. i'm not sure about the paragraph that starts 'however, he started talking'. how could it be better?">${esc(d.ask || '')}</textarea></label>
+      <details class="desk-ask"${d.ask ? ' open' : ''}><summary class="lbl">✦ ask claude something with the check</summary><textarea class="desk-live" data-desk="ask" data-id="${esc(id)}" rows="3" aria-label="Question for Claude" placeholder="e.g. i'm not sure about the paragraph that starts 'there was a strange lightness'. how could it be better?">${esc(d.ask || '')}</textarea></details>
       <div class="head desk-acts"><button class="btn" type="button" data-act="deskcheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ check for errors &amp; inconsistencies</button><span class="grow"></span>
         <button class="btn" type="button" data-act="deskcopy" data-id="${esc(id)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}">save to thread · i replied</button></div>
     </div>${side}</div>${drawer}`;
