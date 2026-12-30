@@ -34,6 +34,8 @@ const pic = (id, cls, label) => id
   ? `<img class="${cls}" data-img="${esc(id)}" alt="${esc(label)}" referrerpolicy="no-referrer">`
   : `<div class="noimg ${cls}">${esc(label)}</div>`;
 const turnChip = t => `<span class="chip ${t === 'me' ? '' : t ? 'ghost' : 'none'}">${esc(TURNS[t || ''])}</span>`;
+// centered section with a little vine, for the dashboard and the list pages
+const secv = (title, sub, body, vine = 'rose') => `<section class="secv"><h2 class="t">${esc(title)}</h2><img class="vine-s" src="img/vine-${vine}.webp" alt=""><div class="sub">${sub ? esc(sub) : '&nbsp;'}</div>${body}</section>`;
 const sec = (title, sub, body, id = '') => `<section${id ? ` id="${id}"` : ''}><h2 class="t">${esc(title)}</h2>${sub ? `<div class="sub">${esc(sub)}</div>` : '<div class="sub">&nbsp;</div>'}${body}</section>`;
 const add = (label, attrs) => `<button class="add" type="button" ${attrs}>${esc(label)}</button>`;
 const editBtn = (kind, id, label = 'edit', only = '') => `<button class="btn" type="button" data-edit="${kind}" data-id="${esc(id)}"${only ? ` data-only="${only}"` : ''}>${esc(label)}</button>`;
@@ -420,13 +422,15 @@ function partnerRow(p) {
     <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}${p.tz ? ' · ' + theirTime(p) : ''}</span>
     <span>${turnChip(turnOf(p).turn)}</span></a>`;
 }
-function taleRow(t) {
+function taleRow(t, dots = false) {
   const p = store.get('partners', t.partnerId), r = store.get('relationships', t.relationshipId);
+  const cs = chaptersOf(t.id), shown = cs.slice(-5);
+  const trail = dots && cs.length ? `<span class="tdots" aria-label="${cs.length} thread${cs.length === 1 ? '' : 's'}">${cs.length > 5 ? '<i class="more">…</i>' : ''}${shown.map((c, k) => `<i${k === shown.length - 1 ? ' class="now"' : ''}>${ROMAN(cs.length - shown.length + k + 1)}</i>`).join('')}</span>` : '';
   return `<a class="item" data-id="${esc(t.id)}" href="${href('tales', t.id)}">${grip(t.name)}
     <span class="nm">${esc(t.name)}</span>
     <span class="meta">${esc([p?.name, r ? relName(r) : ''].filter(Boolean).join(' · '))}</span>
     <span class="meta">${esc(t.stage || '')} · ${chaptersOf(t.id).length} thread${chaptersOf(t.id).length === 1 ? '' : 's'}${t.last ? ` · ${esc(ago(t.last))}` : ''}</span>
-    <span>${turnChip(t.turn)}</span></a>`;
+    <span>${trail}${turnChip(t.turn)}</span></a>`;
 }
 // Partners and their threads share one "whose turn": a partner with open
 // threads follows them (any reply owed means you owe), otherwise their own.
@@ -545,9 +549,8 @@ function calendarSection() {
   const label = first.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
   const prev = dstr(new Date(Y, M - 2, 1)).slice(0, 7), next = dstr(new Date(Y, M, 1)).slice(0, 7);
   const nopace = items.filter(i => !i.due);
-  return `<section><div class="head"><div class="grow"><h2 class="t">replies due.</h2></div>
-      <button class="tab" type="button" data-act="calmonth" data-m="${prev}" aria-label="Previous month">‹</button><button class="tab on" type="button" data-act="calmonth" data-m="">${esc(label)}</button><button class="tab" type="button" data-act="calmonth" data-m="${next}" aria-label="Next month">›</button></div>
-    <div class="sub">who's next, by your own pace.</div>
+  return `<section class="secv"><h2 class="t">replies due.</h2><img class="vine-s" src="img/vine-branch.webp" alt=""><div class="sub">who's next, by your own pace.</div>
+    <nav class="tabs center" aria-label="Month"><button class="tab" type="button" data-act="calmonth" data-m="${prev}" aria-label="Previous month">‹</button><button class="tab on" type="button" data-act="calmonth" data-m="">${esc(label)}</button><button class="tab" type="button" data-act="calmonth" data-m="${next}" aria-label="Next month">›</button></nav>
     <div class="cal">${cells}</div>
     <p class="muted" style="margin-top:10px;font-size:13px">hover a face for the tale, thread and partner; click to open it. overdue replies sit on today with a pink ring.${nopace.length ? ` ${nopace.length} repl${nopace.length === 1 ? 'y' : 'ies'} owed with no pace or date: ${nopace.map(i => link(i.kind, i.x.id, i.x.name)).join(', ')}.` : ''}</p></section>`;
 }
@@ -555,9 +558,9 @@ function calendarSection() {
 function todoSection() {
   const open = store.all('todos').filter(t => !t.done).sort(todoSort);
   const done = store.all('todos').filter(t => t.done).sort((a, b) => (b.doneAt || 0) - (a.doneAt || 0));
-  return sec('to do.', 'everything besides replies.',
+  return secv('to do.', 'everything besides replies.',
     (open.length ? `<div class="todos">${open.map(todoRow).join('')}</div>` : '<p class="empty">nothing on the list.</p>')
-    + `<div class="head" style="margin-top:10px">${newBtn('todos', '+ add a to-do')}${done.length ? `<button class="add" type="button" data-act="showdone">${showDone ? 'hide' : 'show'} done (${done.length})</button>` : ''}</div>`
+    + `<div class="head" style="margin-top:10px;justify-content:center">${newBtn('todos', '+ add a to-do')}${done.length ? `<button class="add" type="button" data-act="showdone">${showDone ? 'hide' : 'show'} done (${done.length})</button>` : ''}</div>`
     + (showDone && done.length ? `<div class="todos" style="margin-top:12px">${done.map(todoRow).join('')}</div><button class="add del" type="button" data-act="cleardone" style="margin-top:10px">clear done</button>` : ''));
 }
 
@@ -568,26 +571,28 @@ function vDashboard() {
   const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active tales', '#/tales?stage=active']];
   const muses = store.all('muses');
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
-  return `<section><h1 class="t">the ledger.</h1><div class="sub">where every story stands.</div>
-    <div class="grid4">${tallies.map(([n, l, h]) => `<a class="box tally" href="${h}"><b>${n}</b><span>${l}</span></a>`).join('')}</div></section>
+  return `${plate('where every story stands', 'the ledger.', 'vine-rose', tallies.map(([n, l, h], k) => pboxA(h, l, n, '', k === 0 && n > 0)).join(''))}
     ${calendarSection()}
     ${todoSection()}
-    ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list" data-order="partners">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
-    ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list" data-order="partners">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
-    ${sec('partners.', "who's writing with me.", `<div class="list" data-order="partners">${byPriority('partners', livePartners()).map(partnerRow).join('')}</div>`)}
+    ${secv('your turn.', 'replies i owe.', owe.length ? `<div class="list framed" data-order="partners">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
+    ${secv('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list framed" data-order="partners">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>', 'heart')}
+    ${secv('partners.', "who's writing with me.", `<div class="list framed" data-order="partners">${byPriority('partners', livePartners()).map(partnerRow).join('')}</div>`, 'heart')}
     <div class="row">
-      ${sec('muses.', 'mine, all mine.', `<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${muses.map(m => `<a class="pcard" href="${href('muses', m.id)}">${pic(m.portrait, '', m.name + "'s portrait")}<span class="t" style="font-size:19px">${esc(m.name)}.</span><span class="muted">${esc(m.title || '')}</span></a>`).join('')}</div>`)}
-      ${sec('plots wanted.', 'stories looking for a partner.', `<div class="list">${wanted.map(p => `<a class="item" style="grid-template-columns:minmax(0,1fr) auto" href="${href('plots', p.id)}"><span style="color:#fff">${esc(p.name)}</span><span class="meta" style="text-align:right">${esc((p.tags || [])[0] || '')}</span></a>`).join('') || '<p class="empty">none listed.</p>'}</div>`)}
+      ${secv('muses.', 'mine, all mine.', `<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${muses.map(m => `<a class="pcard" href="${href('muses', m.id)}">${pic(m.portrait, '', m.name + "'s portrait")}<span class="t" style="font-size:19px">${esc(m.name)}.</span><span class="muted">${esc(m.title || '')}</span></a>`).join('')}</div>`, 'swirl')}
+      ${secv('plots wanted.', 'stories looking for a partner.', `<div class="list framed">${wanted.map(p => `<a class="item" style="grid-template-columns:minmax(0,1fr) auto" href="${href('plots', p.id)}"><span style="color:#fff">${esc(p.name)}</span><span class="meta" style="text-align:right">${esc((p.tags || [])[0] || '')}</span></a>`).join('') || '<p class="empty">none listed.</p>'}</div>`, 'lace')}
     </div>`;
 }
 
 function vMuses() {
   const muses = store.all('muses');
-  return `<section><div class="head"><div class="grow"><h1 class="t">muses.</h1></div>
+  const inTales = muses.filter(m => relsOfMuse(m.id).some(r => liveTales().some(t => t.relationshipId === r.id))).length;
+  const voiced = muses.filter(m => m.voice && Object.values(m.voice).some(Boolean)).length;
+  return `${plate('every one of my ocs', 'muses.', 'vine-swirl', pboxA('#/muses', 'muses', muses.length) + pbox('in tales', inTales) + pbox('free', muses.length - inTales, 'not in a tale') + pbox('voice cards', voiced))}
+    <section><div class="plate-acts" style="margin-top:0">
       <button class="add" type="button" data-act="sheettemplate">download blank sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import a muse sheet<input type="file" class="sheetimport" data-kind="muses" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></label>
-      ${newBtn('muses', '+ new muse')}</div><div class="sub">every one of my ocs.</div>
-    <div class="grid2">${muses.map(m => `<a class="card" href="${href('muses', m.id)}" style="flex-direction:row;align-items:flex-start;gap:14px">
+      ${newBtn('muses', '+ new muse')}</div>
+    <div class="grid2" style="margin-top:18px">${muses.map(m => `<a class="card" href="${href('muses', m.id)}" style="flex-direction:row;align-items:flex-start;gap:14px">
       ${pic(m.portrait, '', m.name)}<div style="display:flex;flex-direction:column;gap:6px">
       <span class="t" style="font-size:22px">${esc(m.name)}.</span><span class="lbl">${esc(m.title || '')}</span>
       <span class="just" style="display:-webkit-box;-webkit-line-clamp:6;-webkit-box-orient:vertical;overflow:hidden">${esc(m.summary || '')}</span></div></a>`).join('')}</div>
@@ -687,13 +692,15 @@ function vPartners(q) {
   if (stage) list = list.filter(p => p.stage === stage);
   if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
-  return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>
+  const all = livePartners(), nOwe = all.filter(p => turnOf(p).turn === 'me').length;
+  return `${plate("who's writing with me · drag ⋮⋮ to put the ones that matter most first", 'partners.', 'vine-heart',
+      pboxA('#/partners', 'partners', all.length, stage || turn ? list.length + ' shown here' : '') + pboxA('#/partners?turn=me', 'i owe', nOwe, '', nOwe > 0) + pboxA('#/partners?turn=them', 'waiting', all.filter(p => turnOf(p).turn === 'them').length) + pboxA('#/partners?stage=plotting', 'plotting', all.filter(p => p.stage === 'plotting').length))}
+    <section><div class="plate-acts" style="margin-top:0">
       <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import partners<input type="file" id="partnerimport" accept=".xlsx" hidden></label>
-      ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me. drag ⋮⋮ to put the ones that matter most first.</div>
-    <p class="count"><span class="n">${livePartners().length}</span> partner${livePartners().length === 1 ? '' : 's'}${stage || turn ? ` · ${list.length} shown here` : ''}</p>
-    <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.filter(s => s !== 'ended').map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}<a class="tab" href="#/archive">ended ›</a></nav>
-    <div class="list" data-order="partners">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
+      ${newBtn('partners', '+ new partner')}</div>
+    <nav class="tabs center" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.filter(s => s !== 'ended').map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}<a class="tab" href="#/archive">ended ›</a></nav>
+    <div class="list framed" data-order="partners">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
 }
 
 function quick(kind, x) {
@@ -718,6 +725,7 @@ function plate(label, title, vine, boxes) {
     <div class="plate-in"><div class="plate-lbl">${label}</div><h1 class="t plate-t">${title}</h1>
     <img class="vine" src="img/${vine}.webp" alt=""><div class="plate-boxes">${boxes}</div></div></section>`;
 }
+const pboxA = (url, label, val, sub = '', hot = false) => `<a class="pbox${hot ? ' hot' : ''}" href="${url}"><span class="lbl">${label}</span><div class="v">${val}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</a>`;
 const pbox = (label, val, sub = '', hot = false) => `<div class="pbox${hot ? ' hot' : ''}"><span class="lbl">${label}</span><div class="v">${val}</div>${sub ? `<div class="muted">${sub}</div>` : ''}</div>`;
 const turnBox = (x, partner, extra = '') => {
   const tn = x.turn || '', due = tn === 'me' ? dueOf(x, partner) : null;
@@ -801,8 +809,11 @@ function vRelationship(id) {
 function vPlots(q) {
   const status = q.get('status') || '';
   const list = store.all('plots').filter(p => !status || (p.status || 'wanted') === status);
-  return `<section><div class="head"><div class="grow"><h1 class="t">plots.</h1></div>${newBtn('plots', '+ new plot')}</div><div class="sub">the stories, and who's telling them with me.</div>
-    <nav class="tabs" aria-label="Filter plots" style="margin-bottom:16px"><a class="tab${!status ? ' on' : ''}" href="#/plots">all</a>${PLOT_STATUS.map(s => `<a class="tab${status === s ? ' on' : ''}" href="#/plots?status=${encodeURIComponent(s)}">${s}</a>`).join('')}</nav>
+  const all = store.all('plots'), st = v => all.filter(p => (p.status || 'wanted') === v).length;
+  return `${plate("the stories, and who's telling them with me", 'plots.', 'vine-lace',
+      pboxA('#/plots', 'plots', all.length) + pboxA('#/plots?status=wanted', 'wanted', st('wanted')) + pboxA('#/plots?status=' + encodeURIComponent('in progress'), 'in progress', st('in progress')) + pbox('tropes', new Set(all.flatMap(p => p.tags || [])).size))}
+    <section><div class="plate-acts" style="margin-top:0">${newBtn('plots', '+ new plot')}</div>
+    <nav class="tabs center" aria-label="Filter plots" style="margin-bottom:16px"><a class="tab${!status ? ' on' : ''}" href="#/plots">all</a>${PLOT_STATUS.map(s => `<a class="tab${status === s ? ' on' : ''}" href="#/plots?status=${encodeURIComponent(s)}">${s}</a>`).join('')}</nav>
     <div class="grid2">${list.map(p => { const ps = partnersOfPlot(p); return `<article class="card">
       <a href="${href('plots', p.id)}"><h2 class="t">${esc(p.name)}</h2></a>
       <div class="tags">${(p.tags || []).map(t => `<span class="chip">${esc(t)}</span>`).join('')}</div>
@@ -835,10 +846,13 @@ function vTales(q) {
   if (turn) list = list.filter(t => t.turn === turn);
   const extra = turn ? byPriority('partners', livePartners()).filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
   const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/tales${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
-  return `<section><div class="head"><div class="grow"><h1 class="t">tales.</h1></div>${newBtn('tales', '+ new tale')}</div><div class="sub">every story, thread by thread. drag ⋮⋮ to put the ones that matter most first.</div>
-    <nav class="tabs" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.filter(s => s !== 'finished').map(s => tab(s, 'stage', s)).join('')}<a class="tab" href="#/archive">finished ›</a></nav>
-    ${list.length ? `<div class="list" data-order="tales">${list.map(taleRow).join('')}</div>` : (extra.length ? '' : '<p class="empty">no tales here.</p>')}</section>
-    ${extra.length ? sec('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list" data-order="partners">${extra.map(partnerRow).join('')}</div>`) : ''}`;
+  const all = liveTales(), nOwe = all.filter(t => t.turn === 'me').length;
+  return `${plate('every story, thread by thread · drag ⋮⋮ to put the ones that matter most first', 'tales.', 'vine-branch',
+      pboxA('#/tales', 'tales', all.length, stage || turn ? list.length + ' shown here' : '') + pboxA('#/tales?turn=me', 'i owe', nOwe, '', nOwe > 0) + pboxA('#/tales?turn=them', 'waiting', all.filter(t => t.turn === 'them').length) + pbox('threads', all.reduce((n, t) => n + chaptersOf(t.id).length, 0), 'written so far'))}
+    <section><div class="plate-acts" style="margin-top:0">${newBtn('tales', '+ new tale')}</div>
+    <nav class="tabs center" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.filter(s => s !== 'finished').map(s => tab(s, 'stage', s)).join('')}<a class="tab" href="#/archive">finished ›</a></nav>
+    ${list.length ? `<div class="list framed" data-order="tales">${list.map(t => taleRow(t, true)).join('')}</div>` : (extra.length ? '' : '<p class="empty">no tales here.</p>')}</section>
+    ${extra.length ? secv('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list framed" data-order="partners">${extra.map(partnerRow).join('')}</div>`) : ''}`;
 }
 
 const ROMAN = n => { const r = [['m', 1000], ['cm', 900], ['d', 500], ['cd', 400], ['c', 100], ['xc', 90], ['l', 50], ['xl', 40], ['x', 10], ['ix', 9], ['v', 5], ['iv', 4], ['i', 1]]; let s = ''; r.forEach(([k, v]) => { while (n >= v) { s += k; n -= v; } }); return s; };
@@ -1017,10 +1031,11 @@ function vArchive() {
   const upd = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
   const partners = store.all('partners').filter(isEnded).sort(upd);
   const tales = store.all('tales').filter(isArchived).sort(upd);
-  return `<section><h1 class="t">archive.</h1><div class="sub">finished tales and ended partners, kept but out of the way.</div>
-    <p class="muted">a tale lands here when you set it to finished, and a partner when you set them to ended (their tales come along). change the stage back to bring them out again.</p></section>
-    ${sec('finished tales.', 'the stories we told.', tales.length ? `<div class="list">${tales.map(taleRow).join('')}</div>` : '<p class="empty">nothing finished yet.</p>')}
-    ${sec('ended partners.', 'who i used to write with.', partners.length ? `<div class="list">${partners.map(partnerRow).join('')}</div>` : '<p class="empty">nobody here.</p>')}`;
+  const posts = tales.reduce((n, t) => n + chaptersOf(t.id).reduce((m, c) => m + (c.posts || []).length, 0), 0);
+  return `${plate('finished tales and ended partners', 'archive.', 'vine-heart', pbox('finished', tales.length) + pbox('ended', partners.length) + pbox('posts kept', posts) + pbox('since', tales.concat(partners).map(x => x.createdAt).filter(Boolean).map(d => new Date(d).getFullYear()).sort()[0] || '·'))}
+    <section><p class="muted" style="text-align:center">a tale lands here when you set it to finished, and a partner when you set them to ended (their tales come along). change the stage back to bring them out again.</p></section>
+    ${secv('finished tales.', 'the stories we told.', tales.length ? `<div class="list framed">${tales.map(taleRow).join('')}</div>` : '<p class="empty">nothing finished yet.</p>')}
+    ${secv('ended partners.', 'who i used to write with.', partners.length ? `<div class="list framed">${partners.map(partnerRow).join('')}</div>` : '<p class="empty">nobody here.</p>')}`;
 }
 
 function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
