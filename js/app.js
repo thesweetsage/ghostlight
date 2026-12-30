@@ -1144,7 +1144,7 @@ document.addEventListener('click', async e => {
   const act = a.dataset.act;
   if (['canonyes', 'canonno', 'canonall', 'canonnone', 'canondel'].includes(act)) { await canonAction(act, a); return; }
   if (act === 'connsave' || act === 'conntest') { await connAction(act); return; }
-  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave'].includes(act)) { if (act !== 'beatdone') e.preventDefault(); await deskAction(act, a); return; }
+  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave'].includes(act)) { if (act !== 'beatdone') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
@@ -1604,7 +1604,7 @@ function vDesk(id) {
   const replyHtml = reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
     : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
   const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
-  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.length) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
+  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.length) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
     ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. the desk works without it; to get outlines and checks, set up the connector in <a href="#/settings">settings</a>.</p>'}`;
 
   if (step === 'plan') {
@@ -1706,6 +1706,13 @@ async function deskAction(act, a) {
   if (act === 'deskreply') { const dr = $('#replydrawer'); if (dr) dr.hidden = !dr.hidden; return; }
   if (act === 'deskstep') { if (rec) rec.stop(); deskPatch(id, { step: a.dataset.step }); return render(); }
   if (act === 'beatdone') { const d = deskGet(id); d.outline[Number(a.dataset.i)].done = a.checked; deskSet(id, d); a.closest('li').classList.toggle('done', a.checked); return; }
+  if (act === 'deskclear') {
+    if (!confirm('clear this desk? the plan, outline and draft for this tale are wiped. nothing in the thread changes.')) return;
+    if (rec) rec.stop();
+    const d = deskGet(id); if (d.job) await cancelJob(d.job.id);
+    setPending(pendingJobs().filter(j => !(j.taleId === id && (j.kind === 'outline' || j.kind === 'check'))));
+    deskSet(id, {}); toast('desk cleared'); return render();
+  }
   if (act === 'deskcancel') { const d = deskGet(id); if (d.job) await cancelJob(d.job.id); deskPatch(id, { job: null }); return render(); }
   const t = store.get('tales', id), x = t && deskCtx(t);
   if (!t) return;
