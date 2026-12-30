@@ -904,7 +904,7 @@ function vChapter(id) {
   const prev = list[i - 1], next = list[i + 1];
   return `<a class="back" href="${t ? href('tales', t.id) : '#/tales'}">‹ ${esc(t ? t.name : 'all tales')}</a>
     <section>${t ? `<span class="chip">thread ${ROMAN(i + 1)}. of ${esc(t.name)}</span>` : ''}
-    <div class="head" style="margin-top:10px"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${editBtn('threads', id, 'edit thread')}</div>
+    <div class="head" style="margin-top:10px"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${t ? `<a class="btn solid" href="#/desk/${encodeURIComponent(t.id)}/${encodeURIComponent(id)}">✎ writing desk</a>` : ''}${editBtn('threads', id, 'edit thread')}</div>
     <div class="sub">${t ? esc(t.name) + '.' : 'a thread.'}</div>
     ${c.description ? `<div class="just" style="max-width:760px">${paras(c.description)}</div>` : ''}
     ${c.link ? `<p><a class="keep" href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}
@@ -1058,7 +1058,7 @@ function render() {
   if (page === 'desk' && document.activeElement?.classList?.contains('desk-live')) { deferred = true; return; }
   deferred = false;
   document.body.classList.toggle('desk-mode', page === 'desk');
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, desk: () => vDesk(id), settings: vSettings };
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, desk: () => { if (anchor) { deskPatch(id, { threadId: anchor }); location.replace('#/desk/' + encodeURIComponent(id)); } return vDesk(id); }, settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -1470,25 +1470,47 @@ const paraCount = s => String(s || '').split(/\n\s*\n|\n/).filter(x => x.trim())
 const LENGTHS = ['match theirs', 'a little shorter', 'a little longer', '1-2 paragraphs', '3-4 paragraphs', '5+ paragraphs'];
 
 function deskCtx(t) {
-  const chs = chaptersOf(t.id), ch = chs[chs.length - 1];
-  const all = chs.flatMap((c, i) => (c.posts || []).map(p => ({ ...p, thread: ROMAN(i + 1) + '. ' + c.name })));
-  const theirs = [...all].reverse().find(p => p.who === 'them');
+  // the desk works on the thread you opened it from, or the newest one
+  const chs = chaptersOf(t.id), pick = deskGet(t.id).threadId, ch = chs.find(c => c.id === pick) || chs[chs.length - 1];
+  const all = chs.flatMap((c, i) => (c.posts || []).map(p => ({ ...p, thread: ROMAN(i + 1) + '. ' + c.name, threadId: c.id })));
+  const theirs = [...all].reverse().find(p => p.who === 'them' && p.threadId === ch?.id) || [...all].reverse().find(p => p.who === 'them');
   const r = store.get('relationships', t.relationshipId);
   return { ch, chs, all, theirs, r, muse: r && store.get('muses', r.museId), them: r && store.get('characters', r.characterId), p: store.get('partners', t.partnerId) };
 }
 const firstName = x => (x?.name || '').split(' ')[0];
 
-// what Claude gets with every job: the tale, the people in it and what's true so far
+// a character sheet as plain text, every filled-in field with its label
+function sheetText(kind, x) {
+  if (!x) return '';
+  const skip = ['name', 'partnerId', 'portrait', 'playlists', 'images', 'gallery'];
+  const val = (f, v) => {
+    if (v == null || v === '' || v === false) return '';
+    if (Array.isArray(v)) return v.map(r => typeof r === 'object' ? (f.cols || []).filter(c => c.type !== 'url').map(c => r[c.key]).filter(Boolean).join(': ') : r).filter(Boolean).map(l => '- ' + l).join('\n');
+    return typeof v === 'object' ? '' : String(v);
+  };
+  return (SCHEMA[kind] || []).filter(f => !skip.includes(f.key) && f.type !== 'url' && f.type !== 'image').map(f => { const v = val(f, x[f.key]); return v ? `${f.label}:\n${v}` : ''; }).filter(Boolean).join('\n\n');
+}
+
+// what Claude gets with every job: the whole thread, both character sheets, the tale and what's true so far
+const READ_FIRST = "Work only from what is in this job: the whole thread (full_thread), both character sheets and the book of canon. Read all of it before answering. Don't use details remembered from other chats or other tales; if something isn't here, it isn't canon.";
 function deskBundle(t, x) {
   const clip = (s, n) => String(s || '').slice(0, n);
   const v = x.muse?.voice || {};
+  const who = p => p.who === 'me' ? (x.muse?.name || 'diana') : (x.them?.name || x.p?.name || 'partner');
+  // the open thread word for word; if it is enormous, keep its newest posts
+  let budget = 220000;
+  const full = [...(x.ch?.posts || [])].reverse().filter(p => (budget -= (p.text || '').length) > 0).reverse().map(p => ({ who: who(p), date: p.date || '', text: p.text || '' }));
   return {
+    read_first: READ_FIRST,
     tale: { name: t.name, platform: t.platform || '', description: clip(t.description, 1500), so_far: clip(t.sofar, 2000) },
     partner: x.p?.name || '', their_character: x.them?.name || '', my_character: x.muse?.name || '',
-    my_character_profile: x.muse ? clip([x.muse.personality, x.muse.bio].filter(Boolean).join('\n\n'), 3000) : '',
+    my_character_sheet: clip(sheetText('muses', x.muse), 40000),
+    their_character_sheet: clip(sheetText('characters', x.them), 40000),
+    pairing: x.r ? clip([x.r.au, x.r.dynamic, x.r.description].filter(Boolean).join('\n'), 4000) : '',
     voice_card: v, canon: (t.canon || []).map(c => `${c.category}: ${c.fact}`),
-    thread: x.ch ? { name: x.ch.name, description: clip(x.ch.description, 800) } : null,
-    recent_posts: x.all.slice(-6).map(p => ({ who: p.who === 'me' ? (x.muse?.name || 'diana') : (x.them?.name || x.p?.name || 'partner'), thread: p.thread, text: clip(p.text, 6000) }))
+    thread: x.ch ? { name: x.ch.name, description: clip(x.ch.description, 800), posts_in_full: full.length, posts_total: (x.ch.posts || []).length } : null,
+    earlier_threads: x.chs.filter(c => c !== x.ch).map(c => ({ name: c.name, description: clip(c.description, 600) })),
+    full_thread: full
   };
 }
 
@@ -1620,7 +1642,7 @@ function vDesk(id) {
   const replyHtml = reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
     : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
   const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
-  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.length) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
+  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
     ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. the desk works without it; to get outlines and checks, set up the connector in <a href="#/settings">settings</a>.</p>'}`;
 
   if (step === 'plan') {
