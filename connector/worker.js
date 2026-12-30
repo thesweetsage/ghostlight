@@ -16,8 +16,8 @@ const PAGE_ORIGIN = 'https://thesweetsage.github.io';
 const PROTOCOL = '2025-06-18';
 
 const RULES = `You are helping Diana with her roleplay replies in Ghostlight. Diana writes her own posts.
-- outline: give 4-7 short beats in order, following her plan exactly, each with 0-3 short phrase ideas (a few words each, never full sentences of prose). Match the length she asked for. Never write the reply itself. Write as her character only, never decide anything for the partner's character.
-- check: find typos, tense slips, name or pronoun slips, and contradictions with the canon list, the earlier posts and his reply. Return the smallest possible find/replace pairs; "find" must be copied exactly from her draft and be long enough to be unique. Do not restyle her voice or rewrite sentences that are fine.
+- outline: read read_first, the whole thread (full_thread), both character sheets, the pairing and the canon first. Follow her plan and his latest reply moment by moment. Send an optional one-line "intro", then numbered beats in order. Each beat has a short "title" (e.g. "Henry's message", "Whitby", "Time skip: Wednesday") and a "body" in simple markdown: short paragraphs, "- " bullets (indent two spaces to nest), "1. " numbers, **bold** labels. Make the body rich and usable, not a list of bare fragments: group it under **bold labels** (setting, her reactions in the order he wrote things, the bad ones / the good ones, before sending / after sending...), give real description and sensory detail, tie reactions to her sheet, her history and callbacks to earlier posts in the thread, and offer loose quoted fragments and optional lines to pick from or reword ("or" between alternatives). Say where to slow down for the emotional beat, and end the last beat on an opening for the partner, stopping before anything that is theirs to write. Then "checks": 0-4 things to keep straight (what her character does and doesn't know, canon or rules set earlier, days and times, gaps). It is a shape, not a strict template. Match the length she asked for. Never write the finished reply, and never decide anything for the partner's character.
+- check: read read_first, the whole thread, both character sheets and the canon first. Two parts. (1) "fixes": typos, grammar, tense slips, name or pronoun slips, comma splices, words repeated close together. Return the smallest possible find/replace pairs; "find" must be copied exactly from her draft and be long enough to be unique; "why" says what was wrong in plain words. Do not restyle her voice or rewrite sentences that are fine. (2) "notes": sections in simple markdown, as useful: "Continuity" (contradictions or things that work, against the thread, canon and sheets), "Places that could use more" (where a small physical beat, a reaction or a line of scenery would land it, with a concrete example), and anything else that helps, like closing dialogue options or real places with accurate details when the scene needs them. If the job has "ask", answer it first in its own section titled "Your question": for a passage she isn't sure about, say what isn't working and give 2-3 reworded versions or directions to pick from, keeping her voice; never apply them as fixes.
 - canon: list only facts that the given post clearly establishes (people, places, objects, events, other). Short, one fact each, no guesses, nothing already in the canon list.
 - voice: fill a voice card for her muse from the profile given: how they talk, words or habits, what they never say, tells when lying or upset, what they call the people around them. Short lines.`;
 
@@ -34,7 +34,11 @@ const TOOLS = [
       type: 'object', required: ['job_id', 'beats'], additionalProperties: false,
       properties: {
         job_id: { type: 'string' },
-        beats: { type: 'array', minItems: 1, items: { type: 'object', required: ['beat'], additionalProperties: false, properties: { beat: { type: 'string' }, phrases: { type: 'array', items: { type: 'string' } } } } },
+        intro: { type: 'string', description: 'optional one line before the beats' },
+        beats: { type: 'array', minItems: 1, items: { type: 'object', required: ['title', 'body'], additionalProperties: false, properties: {
+          title: { type: 'string', description: 'the moment, e.g. "Henry\'s message" or "Time skip: Wednesday"' },
+          body: { type: 'string', description: 'the beat in simple markdown: **bold** labels, "- " bullets (two-space indent to nest), "1. " numbers, short paragraphs, quoted fragments to pick from' } } } },
+        checks: { type: 'array', items: { type: 'string' }, description: 'things to keep straight; **bold** label first is fine' },
         note: { type: 'string', description: 'optional one-line note for Diana' }
       }
     }
@@ -47,6 +51,7 @@ const TOOLS = [
       properties: {
         job_id: { type: 'string' },
         fixes: { type: 'array', items: { type: 'object', required: ['find', 'replace', 'kind', 'why'], additionalProperties: false, properties: { find: { type: 'string' }, replace: { type: 'string' }, kind: { type: 'string', enum: ['typo', 'tense', 'name', 'consistency', 'canon', 'grammar', 'other'] }, why: { type: 'string' } } } },
+        notes: { type: 'array', items: { type: 'object', required: ['title', 'body'], additionalProperties: false, properties: { title: { type: 'string', description: 'e.g. "Your question", "Continuity", "Places that could use more", "Closing dialogue options"' }, body: { type: 'string', description: 'simple markdown: **bold**, "- " bullets, "1. " numbers, short paragraphs' } } } },
         note: { type: 'string' }
       }
     }

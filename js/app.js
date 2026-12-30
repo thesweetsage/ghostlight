@@ -1456,8 +1456,19 @@ sync.onStatus((s, t) => {
 // typing never waits on a save. Claude's answers arrive through the connector:
 // Ghostlight queues a job, Diana asks Claude in a chat, Claude answers with a tool,
 // and the desk picks the answer up here.
-const deskGet = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
-const deskSet = (id, d) => ls.set('gl.desk.' + id, JSON.stringify(d));
+// the desk lives in this browser and, a moment after you stop typing, in your
+// ghostlight data too (so it syncs with drive); whichever is newer wins
+const DESK_TEXT = ['plan', 'draft', 'ask', 'length', 'threadId'];
+const deskLocal = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
+const deskGet = id => { const l = deskLocal(id), r = store.state.desks?.[id]; return r && (r.at || 0) > (l.at || 0) ? { ...l, ...r } : l; };
+const deskTimers = {};
+const deskSet = (id, d) => {
+  d = { ...d, at: Date.now() };
+  ls.set('gl.desk.' + id, JSON.stringify(d));
+  clearTimeout(deskTimers[id]);
+  deskTimers[id] = setTimeout(() => store.setDesk(id, Object.fromEntries(DESK_TEXT.filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at]]))), 1500);
+};
+window.addEventListener('pagehide', () => Object.keys(deskTimers).forEach(id => { clearTimeout(deskTimers[id]); const d = deskLocal(id); store.setDesk(id, Object.fromEntries(DESK_TEXT.filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at || Date.now()]]))); delete deskTimers[id]; }));
 const deskPatch = (id, patch) => { const d = { ...deskGet(id), ...patch }; deskSet(id, d); return d; };
 const connector = () => { try { const c = JSON.parse(ls.get('gl.connector')); return c && c.url && c.key ? c : null; } catch { return null; } };
 const apiBase = c => c.url.replace(/\/+$/, '') + '/api/' + encodeURIComponent(c.key);
@@ -1478,6 +1489,29 @@ function deskCtx(t) {
   return { ch, chs, all, theirs, r, muse: r && store.get('muses', r.museId), them: r && store.get('characters', r.characterId), p: store.get('partners', t.partnerId) };
 }
 const firstName = x => (x?.name || '').split(' ')[0];
+
+// claude's outline notes: **bold**, *italics*, "- " bullets (indent two spaces to nest), "1. " numbers, blank lines
+const miniInline = t => esc(t).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/(^|[^*])\*([^*\n]+?)\*/g, '$1<i>$2</i>');
+function miniMd(src) {
+  let out = '', stack = [];
+  const close = to => { while (stack.length > to) out += `</li></${stack.pop().tag}>`; };
+  for (const raw of String(src).replace(/\r/g, '').split('\n')) {
+    const m = raw.match(/^(\s*)([-*•]|\d+[.)])\s+(.*)$/);
+    if (!m) {
+      close(0);
+      const t = raw.trim();
+      if (t) out += /^#{1,6}\s/.test(t) ? `<p class="bsub">${miniInline(t.replace(/^#+\s*/, ''))}</p>` : `<p>${miniInline(t)}</p>`;
+      continue;
+    }
+    const lvl = Math.floor(m[1].replace(/\t/g, '  ').length / 2) + 1, tag = /\d/.test(m[2]) ? 'ol' : 'ul';
+    if (stack.length > lvl) close(lvl);
+    if (stack.length === lvl) out += '</li>';
+    while (stack.length < lvl) { stack.push({ tag }); out += `<${tag}>`; }
+    out += `<li>${miniInline(m[3])}`;
+  }
+  close(0);
+  return out;
+}
 
 // a character sheet as plain text, every filled-in field with its label
 function sheetText(kind, x) {
@@ -1549,13 +1583,14 @@ async function pollJobs() {
 }
 async function takeResult(j, res) {
   if (j.kind === 'outline') {
-    const beats = (res.beats || []).map(b => ({ beat: String(b.beat || ''), phrases: (b.phrases || []).map(String).slice(0, 4), done: false }));
-    deskPatch(j.taleId, { job: null, outline: beats, outlineNote: res.note || '', step: 'write' });
+    const list = v => (Array.isArray(v) ? v : []).map(String).filter(Boolean);
+    const beats = (res.beats || []).map(b => ({ beat: String(b.title || b.beat || ''), body: String(b.body || ''), points: list(b.points), phrases: list(b.dialogue || b.phrases), done: false }));
+    deskPatch(j.taleId, { job: null, outline: beats, outlineChecks: list(res.checks), outlineIntro: String(res.intro || ''), outlineNote: res.note || '', step: 'write' });
     toast('claude sent the outline');
   }
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', animated: false });
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', fixNotes: (res.notes || []).map(n => ({ title: String(n.title || ''), body: String(n.body || '') })).filter(n => n.title || n.body), animated: false });
     toast(res.fixes?.length ? `claude found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1662,7 +1697,13 @@ function vDesk(id) {
       </aside></div>`;
   }
 
-  const outline = (d.outline || []).length ? `<ol class="beats">${d.outline.map((b, i) => `<li class="${b.done ? 'done' : ''}"><label><input type="checkbox" data-act="beatdone" data-id="${esc(id)}" data-i="${i}"${b.done ? ' checked' : ''}><span><span class="bn">${ROMAN(i + 1)}</span> ${esc(b.beat)}</span></label>${(b.phrases || []).length ? `<div>${b.phrases.map(p => `<span class="phr">${esc(p)}</span>`).join('')}</div>` : ''}</li>`).join('')}</ol>${d.outlineNote ? `<p class="muted">${esc(d.outlineNote)}</p>` : ''}`
+  const checks = d.outlineChecks || [];
+  const outline = (d.outline || []).length ? `<div class="outline-scroll">${d.outlineIntro ? `<p class="muted">${esc(d.outlineIntro)}</p>` : ''}<ol class="beats">${d.outline.map((b, i) => `<li class="${b.done ? 'done' : ''}"><label><input type="checkbox" data-act="beatdone" data-id="${esc(id)}" data-i="${i}"${b.done ? ' checked' : ''}><span class="bt"><span class="bn">${i + 1}.</span> ${esc(b.beat)}</span></label>
+      ${b.body ? `<div class="bbody">${miniMd(b.body)}</div>` : ''}
+      ${(b.points || []).length ? `<ul class="bpts">${b.points.map(p => `<li>${esc(p)}</li>`).join('')}</ul>` : ''}
+      ${(b.phrases || []).length ? `<div class="bdlg"><span class="lbl">dialogue options</span><ul>${b.phrases.map(p => `<li>${esc(p)}</li>`).join('')}</ul></div>` : ''}</li>`).join('')}</ol>
+    ${checks.length ? `<div class="bchecks"><span class="lbl">things to keep straight</span><ul>${checks.map(c => `<li>${miniInline(c)}</li>`).join('')}</ul></div>` : ''}
+    ${d.outlineNote ? `<p class="muted">${esc(d.outlineNote)}</p>` : ''}</div>`
     : '<p class="empty">no outline yet.</p>';
   const v = x.muse?.voice || {};
   const VOICE = [['talks', 'how they talk'], ['habits', 'words & habits'], ['never', 'never says'], ['tells', 'tells (lying, upset)'], ['calls', 'what they call people']];
@@ -1680,7 +1721,7 @@ function vDesk(id) {
     return top + `<div class="desk-grid write">
       <div><div class="head"><span class="lbl">✦ ${d.animated ? 'claude\'s fixes' : 'fixing as you watch'}</span><span class="muted">red: taken out · green: put in</span><span class="grow"></span><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button></div>
         <div class="desk-ed fixview" id="fixview">${d.animated ? fixHtml(d.before, d.fixes) : esc(d.before).replace(/\n/g, '<br>')}</div>
-        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<ol class="fixlist">${d.fixes.map(f => `<li class="${d.animated ? 'done' : ''}"><span class="lbl">${esc(f.kind)}</span><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}</div>
+        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<ol class="fixlist">${d.fixes.map(f => `<li class="${d.animated ? 'done' : ''}"><span class="lbl">${esc(f.kind)}</span><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>
         <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
           <button class="btn" type="button" data-act="copy" data-text="${esc(after)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}" data-which="after">save to thread · i replied</button></div>
       </div>${side}</div>${drawer}`;
@@ -1690,6 +1731,7 @@ function vDesk(id) {
     <div><div class="head"><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button><span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
       <textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
       ${waitingCard(d, 'check')}
+      <label class="desk-ask"><span class="lbl">ask claude something with the check (optional)</span><textarea class="desk-live" data-desk="ask" data-id="${esc(id)}" rows="2" placeholder="e.g. i'm not sure about the paragraph that starts 'however, he started talking'. how could it be better?">${esc(d.ask || '')}</textarea></label>
       <div class="head desk-acts"><button class="btn" type="button" data-act="deskcheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ check for errors &amp; inconsistencies</button><span class="grow"></span>
         <button class="btn" type="button" data-act="deskcopy" data-id="${esc(id)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}">save to thread · i replied</button></div>
     </div>${side}</div>${drawer}`;
@@ -1764,7 +1806,7 @@ async function deskAction(act, a) {
   if (act === 'deskcheck') {
     const d = deskGet(id);
     if (!(d.draft || '').trim()) { toast('write something first'); return; }
-    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.draft };
+    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.draft, ask: (d.ask || '').trim() };
     if (await queueJob(job, { taleId: id, draft: d.draft })) { deskPatch(id, { job: { id: job.id, kind: 'check' } }); render(); }
   }
   if (act === 'deskvoice') {
@@ -1918,7 +1960,7 @@ async function testReminder() {
 (async function boot() {
   const had = await store.load();
   if (!had) await store.replaceAll(structuredClone(seed), { silent: true });
-  store.onChange(e => { if (!e.remote) sync.scheduleSync(); render(); saveReminders(); });
+  store.onChange(e => { if (!e.remote) sync.scheduleSync(); if (e.quiet) return; render(); saveReminders(); });
   window.addEventListener('hashchange', render);
   render();
   sync.start();

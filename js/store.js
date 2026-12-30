@@ -130,6 +130,14 @@ export async function save(kind, item) {
 
 // Your own priority order for a kind (partners, tales): a list of ids, first is most important.
 export function orderOf(kind) { return (state.order && state.order[kind]) || []; }
+// the writing desk's half-written replies, so they follow you to other devices
+export async function setDesk(id, d) {
+  state.desks = { ...(state.desks || {}), [id]: d };
+  state.updatedAt = Date.now();
+  await persist();
+  listeners.forEach(fn => fn({ kind: 'desk', quiet: true }));
+}
+
 export async function setOrder(kind, ids) {
   state.order = { ...(state.order || {}), [kind]: ids };
   state.updatedAt = Date.now();
