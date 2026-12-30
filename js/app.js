@@ -864,13 +864,14 @@ function vTale(id) {
     ${plate([p ? 'a tale with ' + esc(p.name) : 'a tale', t.platform ? 'on ' + esc(t.platform) : '', done ? 'finished' : ''].filter(Boolean).join(' · '), esc(t.name) + '.', 'vine-rose',
       pbox('with', p ? link('partners', p.id, p.name) : '<span class="muted">not set</span>') + pbox('pairing', r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>') + pbox('plot', pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>') + turnBox(t, p))}
     <nav class="tline" aria-label="Threads in this tale">${nodes}</nav>
-    <div class="plate-acts">${quick('tales', t)}${editBtn('tales', id, 'edit tale')}<button class="btn" type="button" data-act="finishtale" data-id="${esc(id)}">${done ? 'reopen tale' : 'finish tale'}</button></div>
+    <div class="plate-acts"><a class="btn solid" href="#/desk/${encodeURIComponent(id)}">✎ writing desk</a>${quick('tales', t)}${editBtn('tales', id, 'edit tale')}<button class="btn" type="button" data-act="finishtale" data-id="${esc(id)}">${done ? 'reopen tale' : 'finish tale'}</button></div>
     ${t.link ? `<p style="text-align:center;margin-top:12px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}
     ${replyByBar('tales', t, p)}
     <section><div class="head"><div class="grow"><h2 class="t">threads.</h2></div><button class="btn solid" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'>+ new thread</button></div><div class="sub">chapter by chapter.</div>
       ${chapters.length ? `<ol class="chapters" reversed>${chapters.map((c, i) => `<li><a class="ch" href="${href('threads', c.id)}"><span class="num">${ROMAN(i + 1)}.</span><span><span class="t" style="font-size:22px;display:block">${esc(c.name)}.</span>${c.description ? `<span style="display:block">${esc(c.description)}</span>` : ''}</span><span class="muted" style="text-align:right;font-size:13px">${(c.posts || []).length} post${(c.posts || []).length === 1 ? '' : 's'}<br>${esc(span(c))}</span></a></li>`).reverse().join('')}</ol>
       <div class="head" style="margin-top:12px"><span class="lbl">download the whole tale:</span><button class="add" type="button" data-act="taledocx" data-id="${esc(id)}">word</button><button class="add" type="button" data-act="talepdf" data-id="${esc(id)}">pdf</button></div>` : '<p class="empty">no threads yet. each scene, from start to end, is a thread.</p>'}
     </section>
+    ${canonBook(t)}
     <div class="row">
       ${sec('the tale.', "what it's about.", (paras(t.description) || '<p class="empty">no description yet.</p>') + `<button class="add" type="button" data-edit="tales" data-id="${esc(id)}" data-only="description">edit description</button>`)}
       ${sec('so far.', "what's happened.", (paras(t.sofar) || '<p class="empty">nothing yet. a running summary of the whole tale, across every thread.</p>') + `<button class="add" type="button" data-edit="tales" data-id="${esc(id)}" data-only="sofar">${t.sofar ? 'edit summary' : '+ add to the story so far'}</button>`)}
@@ -967,6 +968,7 @@ document.addEventListener('submit', async e => {
     await store.save('tales', t);
     await matchTurns('tales', t);
   }
+  if (tale && isNew) queueCanon(store.get('tales', tale.id), c, p.text);
   toast('post saved');
 });
 
@@ -997,6 +999,12 @@ function vSettings() {
       <p class="just" style="max-width:720px">a reply is due the day they replied plus your pace (set on each partner, or on a tale). if they reply late at night, it counts from the next day. a date you set with "reply by" always wins, and clears when you reply.</p>
       <label class="lbl" for="cutoff">late night starts at</label>
       <select id="cutoff" class="datein" style="margin-left:8px">${[18, 19, 20, 21, 22, 23, 24].map(h => `<option value="${h}"${cutoff() === h ? ' selected' : ''}>${h === 24 ? 'never (always count the same day)' : h + ':00'}</option>`).join('')}</select>`)}
+    ${sec('claude connector.', 'outlines, checks and canon from your own claude.', `
+      <p class="just" style="max-width:720px">the writing desk asks claude through a small connector you host on cloudflare. once it's set up, press the claude buttons on the desk, then say "${ASK}" in any claude chat. setup steps are in the readme on github.</p>
+      <div class="two" style="max-width:720px"><label><span class="lbl">connector address</span><input id="connurl" type="url" placeholder="https://ghostlight.yourname.workers.dev" value="${esc(connector()?.url || '')}"></label>
+      <label><span class="lbl">key</span><input id="connkey" type="password" autocomplete="off" value="${esc(connector()?.key || '')}"></label></div>
+      <div class="head" style="margin-top:10px"><button class="btn solid" type="button" data-act="connsave">save</button><button class="btn" type="button" data-act="conntest">test it</button></div>
+      ${connector() ? `<p style="margin-top:14px" class="lbl">the link to add in claude (settings → connectors → add custom connector):</p><div class="head"><code class="keep" style="word-break:break-all">${esc(mcpLink(connector()))}</code><button class="add" type="button" data-act="copy" data-text="${esc(mcpLink(connector()))}">copy</button></div><p class="muted">this browser only: enter it once on each device you use the desk on.</p>` : ''}`)}
     ${sec('reply reminders.', 'a nudge on your phone.', `
       <p class="just" style="max-width:720px">ghostlight can send you a notification when replies are due or overdue. it works once ghostlight is installed on your android phone: open it in chrome, tap the ⋮ menu and choose "install app" (or "add to home screen"), then open it from the new icon and switch reminders on here. chrome decides when to check, about once a day, so it is a nudge rather than an alarm at an exact time.</p>
       <div class="head"><button class="btn solid" type="button" data-act="reminders">${ls.get('gl.remind') === '1' ? 'turn reminders off' : 'turn reminders on'}</button><button class="btn" type="button" data-act="testremind">send a test</button><span class="muted" id="remindstate"></span></div>`)}
@@ -1028,9 +1036,13 @@ function parse() {
 }
 
 let lastKey = '';
+let deferred = false;
 function render() {
   const { page, id, anchor, q } = parse();
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, settings: vSettings };
+  if (page === 'desk' && document.activeElement?.classList?.contains('desk-live')) { deferred = true; return; }
+  deferred = false;
+  document.body.classList.toggle('desk-mode', page === 'desk');
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, desk: () => vDesk(id), settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -1044,6 +1056,7 @@ function render() {
   else if (keepScroll) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
   if (page === 'settings') { paintSync(); sync.preload(); remindState(); }
+  if (page === 'desk') { animateFixes(id); if (pendingJobs().length) startPolling(); }
   lastKey = key;
 }
 
@@ -1129,6 +1142,9 @@ document.addEventListener('click', async e => {
   const a = e.target.closest('[data-act]');
   if (!a) return;
   const act = a.dataset.act;
+  if (['canonyes', 'canonno', 'canonall', 'canonnone', 'canondel'].includes(act)) { await canonAction(act, a); return; }
+  if (act === 'connsave' || act === 'conntest') { await connAction(act); return; }
+  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave'].includes(act)) { if (act !== 'beatdone') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
@@ -1418,6 +1434,396 @@ sync.onStatus((s, t) => {
   $('#syncbtn b').style.color = s === 'ok' ? '#7fbf8a' : s === 'error' || s === 'signin' ? '#f0a0a8' : s === 'busy' ? '#e0c070' : '#666';
   paintSync();
 });
+
+// ---------- the writing desk (with Claude through the Ghostlight connector) ----------
+// The desk keeps its working state (plan, outline, draft) in this browser, so
+// typing never waits on a save. Claude's answers arrive through the connector:
+// Ghostlight queues a job, Diana asks Claude in a chat, Claude answers with a tool,
+// and the desk picks the answer up here.
+const deskGet = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
+const deskSet = (id, d) => ls.set('gl.desk.' + id, JSON.stringify(d));
+const deskPatch = (id, patch) => { const d = { ...deskGet(id), ...patch }; deskSet(id, d); return d; };
+const connector = () => { try { const c = JSON.parse(ls.get('gl.connector')); return c && c.url && c.key ? c : null; } catch { return null; } };
+const apiBase = c => c.url.replace(/\/+$/, '') + '/api/' + encodeURIComponent(c.key);
+const mcpLink = c => c.url.replace(/\/+$/, '') + '/mcp/' + c.key;
+const pendingJobs = () => { try { return JSON.parse(ls.get('gl.jobs')) || []; } catch { return []; } };
+const setPending = list => ls.set('gl.jobs', JSON.stringify(list));
+const ASK = 'check my ghostlight desk';
+const words = s => (String(s || '').match(/\S+/g) || []).length;
+const paraCount = s => String(s || '').split(/\n\s*\n|\n/).filter(x => x.trim()).length;
+const LENGTHS = ['match theirs', 'a little shorter', 'a little longer', '1-2 paragraphs', '3-4 paragraphs', '5+ paragraphs'];
+
+function deskCtx(t) {
+  const chs = chaptersOf(t.id), ch = chs[chs.length - 1];
+  const all = chs.flatMap((c, i) => (c.posts || []).map(p => ({ ...p, thread: ROMAN(i + 1) + '. ' + c.name })));
+  const theirs = [...all].reverse().find(p => p.who === 'them');
+  const r = store.get('relationships', t.relationshipId);
+  return { ch, chs, all, theirs, r, muse: r && store.get('muses', r.museId), them: r && store.get('characters', r.characterId), p: store.get('partners', t.partnerId) };
+}
+const firstName = x => (x?.name || '').split(' ')[0];
+
+// what Claude gets with every job: the tale, the people in it and what's true so far
+function deskBundle(t, x) {
+  const clip = (s, n) => String(s || '').slice(0, n);
+  const v = x.muse?.voice || {};
+  return {
+    tale: { name: t.name, platform: t.platform || '', description: clip(t.description, 1500), so_far: clip(t.sofar, 2000) },
+    partner: x.p?.name || '', their_character: x.them?.name || '', my_character: x.muse?.name || '',
+    my_character_profile: x.muse ? clip([x.muse.personality, x.muse.bio].filter(Boolean).join('\n\n'), 3000) : '',
+    voice_card: v, canon: (t.canon || []).map(c => `${c.category}: ${c.fact}`),
+    thread: x.ch ? { name: x.ch.name, description: clip(x.ch.description, 800) } : null,
+    recent_posts: x.all.slice(-6).map(p => ({ who: p.who === 'me' ? (x.muse?.name || 'diana') : (x.them?.name || x.p?.name || 'partner'), thread: p.thread, text: clip(p.text, 6000) }))
+  };
+}
+
+async function queueJob(job, meta) {
+  const c = connector();
+  if (!c) { toast('connect claude first: settings → claude connector'); location.hash = '#/settings'; return false; }
+  try {
+    const r = await fetch(apiBase(c) + '/job', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(job) });
+    if (!r.ok) throw new Error('the connector said ' + r.status);
+  } catch (e) { toast("couldn't reach the connector: " + e.message); return false; }
+  setPending([...pendingJobs().filter(j => j.id !== job.id), { id: job.id, kind: job.kind, ...meta }]);
+  startPolling();
+  return true;
+}
+async function cancelJob(id) {
+  setPending(pendingJobs().filter(j => j.id !== id));
+  const c = connector();
+  if (c) try { await fetch(apiBase(c) + '/job/' + encodeURIComponent(id), { method: 'DELETE' }); } catch {}
+}
+
+// pick up Claude's answers
+let pollTimer = null;
+function startPolling() { if (!pollTimer) pollTimer = setInterval(pollJobs, 3000); pollJobs(); }
+async function pollJobs() {
+  const jobs = pendingJobs(), c = connector();
+  if (!jobs.length || !c) { clearInterval(pollTimer); pollTimer = null; return; }
+  if (document.hidden) return;
+  for (const j of jobs) {
+    let res;
+    try { res = await (await fetch(apiBase(c) + '/result/' + encodeURIComponent(j.id))).json(); } catch { return; }
+    if (!res || res.pending || res.kind !== j.kind) continue;
+    setPending(pendingJobs().filter(x => x.id !== j.id));
+    try { await fetch(apiBase(c) + '/result/' + encodeURIComponent(j.id), { method: 'DELETE' }); } catch {}
+    await takeResult(j, res);
+  }
+}
+async function takeResult(j, res) {
+  if (j.kind === 'outline') {
+    const beats = (res.beats || []).map(b => ({ beat: String(b.beat || ''), phrases: (b.phrases || []).map(String).slice(0, 4), done: false }));
+    deskPatch(j.taleId, { job: null, outline: beats, outlineNote: res.note || '', step: 'write' });
+    toast('claude sent the outline');
+  }
+  if (j.kind === 'check') {
+    const d = deskGet(j.taleId);
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', animated: false });
+    toast(res.fixes?.length ? `claude found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
+    void d;
+  }
+  if (j.kind === 'canon') {
+    const t = store.get('tales', j.taleId);
+    if (t) {
+      const x = structuredClone(t);
+      const have = new Set([...(x.canon || []), ...(x.canonPending || [])].map(c => c.fact.toLowerCase().trim()));
+      const fresh = (res.facts || []).filter(f => f.fact && !have.has(String(f.fact).toLowerCase().trim()))
+        .map(f => ({ id: store.uid('canon'), category: CANON_CATS.includes(f.category) ? f.category : 'other', fact: String(f.fact), thread: j.thread || '', at: Date.now() }));
+      x.canonPending = [...(x.canonPending || []), ...fresh];
+      await store.save('tales', x);
+      if (fresh.length) toast(`${fresh.length} canon suggestion${fresh.length === 1 ? '' : 's'} for ${t.name}`);
+    }
+  }
+  if (j.kind === 'voice') {
+    const m = store.get('muses', j.museId);
+    if (m) { await store.save('muses', { ...structuredClone(m), voice: { ...(m.voice || {}), ...(res.card || {}) } }); toast('voice card drafted'); }
+  }
+  if (parse().page === 'desk') render();
+}
+
+// match each fix to its spot in the draft, in reading order, without overlaps
+function placeFixes(text, fixes) {
+  const out = []; let used = [];
+  fixes.forEach(f => {
+    const find = String(f.find || ''); if (!find) return;
+    let at = -1, from = 0;
+    while ((at = text.indexOf(find, from)) >= 0 && used.some(([a, b]) => at < b && at + find.length > a)) from = at + 1;
+    if (at >= 0) used.push([at, at + find.length]);
+    out.push({ find, replace: String(f.replace ?? ''), kind: f.kind || 'other', why: String(f.why || ''), at });
+  });
+  return out.sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at);
+}
+function applyFixes(text, fixes) {
+  let s = '', i = 0;
+  fixes.filter(f => f.at >= 0).forEach(f => { s += text.slice(i, f.at) + f.replace; i = f.at + f.find.length; });
+  return s + text.slice(i);
+}
+// the check view: old words struck through in red, new ones typed in green
+function fixHtml(text, fixes, upto = Infinity, typed = Infinity) {
+  let s = '', i = 0, k = 0;
+  fixes.filter(f => f.at >= 0).forEach(f => {
+    s += esc(text.slice(i, f.at));
+    if (k < upto) s += `<del>${esc(f.find)}</del><ins>${esc(f.replace)}</ins>`;
+    else if (k === upto) s += `<del>${esc(f.find)}</del><ins>${esc(f.replace.slice(0, typed))}</ins><span class="caret"></span>`;
+    else s += esc(f.find);
+    i = f.at + f.find.length; k++;
+  });
+  return (s + esc(text.slice(i))).replace(/\n/g, '<br>');
+}
+let fixAnim = null;
+function animateFixes(id) {
+  const d = deskGet(id), el = $('#fixview');
+  if (!el || d.animated) return;
+  clearInterval(fixAnim);
+  const placed = d.fixes.filter(f => f.at >= 0);
+  let k = 0, typed = 0, pause = 6;
+  fixAnim = setInterval(() => {
+    if (!document.body.contains(el)) { clearInterval(fixAnim); return; }
+    if (k >= placed.length) { clearInterval(fixAnim); el.innerHTML = fixHtml(d.before, d.fixes); deskPatch(id, { animated: true }); return; }
+    if (pause > 0) { pause--; } else if (typed < placed[k].replace.length) { typed++; } else { k++; typed = 0; pause = 6; }
+    el.innerHTML = fixHtml(d.before, d.fixes, k, typed);
+    document.querySelectorAll('.fixlist li').forEach((li, n) => li.classList.toggle('done', n < k));
+  }, 45);
+}
+
+function waitingCard(d, kind) {
+  if (!d.job || d.job.kind !== kind) return '';
+  return `<div class="waiting"><span class="lbl">✦ waiting for claude</span>
+    <p>in a claude chat, say <q>${ASK}</q>. this updates by itself when claude answers.</p>
+    <div class="head"><button class="add" type="button" data-act="copy" data-text="${ASK}">copy that</button><a class="add" href="https://claude.ai/new" target="_blank" rel="noopener">open claude ›</a><span class="grow"></span><button class="add" type="button" data-act="deskcancel" data-id="${esc(d.taleId || '')}">cancel</button></div></div>`;
+}
+
+function vDesk(id) {
+  const t = store.get('tales', id);
+  if (!t) return notFound();
+  const x = deskCtx(t);
+  const d = { ...deskGet(id), taleId: id };
+  const step = d.step || 'plan';
+  const them = firstName(x.them) || x.p?.name || 'their';
+  const mine = firstName(x.muse) || 'my muse';
+  const reply = x.theirs;
+  const replyHtml = reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
+    : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
+  const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
+  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.length) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
+    ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. the desk works without it; to get outlines and checks, set up the connector in <a href="#/settings">settings</a>.</p>'}`;
+
+  if (step === 'plan') {
+    const theirParas = reply ? paraCount(reply.text) : 0;
+    return top + `<div class="desk-grid">
+      <article class="pane desk-scroll">${replyHtml}</article>
+      <aside class="pane desk-stick"><div class="lbl">${esc(mine)}</div><h2 class="t desk-h">what should happen.</h2>
+        <p class="muted">scroll ${esc(them)}'s reply and talk. tap the mic to start and stop.</p>
+        <div class="dict"><textarea class="desk-live" data-desk="plan" data-id="${esc(id)}" placeholder="what does ${esc(mine)} do, feel, say? where should it end?">${esc(d.plan || '')}</textarea>
+        <button class="mic" type="button" data-act="dictate" aria-pressed="false" aria-label="Dictate">🎙</button></div>
+        <div class="listening" hidden>● listening</div>
+        <label class="lbl" style="display:flex;gap:10px;align-items:center;margin-top:12px">length
+          <select class="desk-live" data-desk="length" data-id="${esc(id)}">${LENGTHS.map(l => `<option${(d.length || LENGTHS[0]) === l ? ' selected' : ''}>${esc(l === 'match theirs' && theirParas ? `match theirs (${theirParas} paragraph${theirParas === 1 ? '' : 's'})` : l)}</option>`).join('')}</select></label>
+        <button class="btn solid wide" type="button" data-act="deskoutline" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ outline with claude</button>
+        ${waitingCard(d, 'outline')}
+        <button class="add" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="write" style="margin-top:10px">skip, just write</button>
+      </aside></div>`;
+  }
+
+  const outline = (d.outline || []).length ? `<ol class="beats">${d.outline.map((b, i) => `<li class="${b.done ? 'done' : ''}"><label><input type="checkbox" data-act="beatdone" data-id="${esc(id)}" data-i="${i}"${b.done ? ' checked' : ''}><span><span class="bn">${ROMAN(i + 1)}</span> ${esc(b.beat)}</span></label>${(b.phrases || []).length ? `<div>${b.phrases.map(p => `<span class="phr">${esc(p)}</span>`).join('')}</div>` : ''}</li>`).join('')}</ol>${d.outlineNote ? `<p class="muted">${esc(d.outlineNote)}</p>` : ''}`
+    : '<p class="empty">no outline yet.</p>';
+  const v = x.muse?.voice || {};
+  const VOICE = [['talks', 'how they talk'], ['habits', 'words & habits'], ['never', 'never says'], ['tells', 'tells (lying, upset)'], ['calls', 'what they call people']];
+  const side = `<aside class="desk-side">
+    <div class="pane"><div class="lbl">claude's outline</div><h2 class="t desk-h">the beats.</h2>${outline}
+      <p class="muted" style="margin-top:8px">outline and phrase ideas only. you write the post.</p>
+      <button class="add" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="plan">‹ change the plan</button></div>
+    <details class="pane voice"><summary class="lbl">voice card: ${esc(mine)}</summary>
+      ${x.muse ? VOICE.map(([k, l]) => `<label><span class="lbl">${l}</span><input type="text" data-voice="${k}" data-muse="${esc(x.muse.id)}" value="${esc(v[k] || '')}"></label>`).join('') + `<button class="add" type="button" data-act="deskvoice" data-id="${esc(id)}">✦ ask claude to draft it</button>` : '<p class="muted">link this tale to a pairing to get a voice card.</p>'}
+    </details></aside>`;
+  const drawer = `<div class="drawer" id="replydrawer" hidden><div class="head"><span class="grow"></span><button class="add" type="button" data-act="deskreply">close ✕</button></div>${replyHtml}</div>`;
+
+  if (step === 'check' && d.fixes) {
+    const after = applyFixes(d.before, d.fixes);
+    return top + `<div class="desk-grid write">
+      <div><div class="head"><span class="lbl">✦ ${d.animated ? 'claude\'s fixes' : 'fixing as you watch'}</span><span class="muted">red: taken out · green: put in</span><span class="grow"></span><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button></div>
+        <div class="desk-ed fixview" id="fixview">${d.animated ? fixHtml(d.before, d.fixes) : esc(d.before).replace(/\n/g, '<br>')}</div>
+        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<ol class="fixlist">${d.fixes.map(f => `<li class="${d.animated ? 'done' : ''}"><span class="lbl">${esc(f.kind)}</span><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}</div>
+        <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
+          <button class="btn" type="button" data-act="copy" data-text="${esc(after)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}" data-which="after">save to thread · i replied</button></div>
+      </div>${side}</div>${drawer}`;
+  }
+
+  return top + `<div class="desk-grid write">
+    <div><div class="head"><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button><span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
+      <textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
+      ${waitingCard(d, 'check')}
+      <div class="head desk-acts"><button class="btn" type="button" data-act="deskcheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ check for errors &amp; inconsistencies</button><span class="grow"></span>
+        <button class="btn" type="button" data-act="deskcopy" data-id="${esc(id)}">copy for discord</button><button class="btn solid" type="button" data-act="desksave" data-id="${esc(id)}">save to thread · i replied</button></div>
+    </div>${side}</div>${drawer}`;
+}
+
+document.addEventListener('focusout', () => setTimeout(() => { if (deferred && !document.activeElement?.classList?.contains('desk-live')) render(); }, 0));
+// typing on the desk saves to this browser straight away
+document.addEventListener('input', e => {
+  const el = e.target.closest?.('[data-desk]');
+  if (el) {
+    const d = deskPatch(el.dataset.id, { [el.dataset.desk]: el.value });
+    if (el.dataset.desk === 'draft') { const wc = $('#wc'); if (wc) wc.textContent = wc.textContent.replace(/^\d+ words/, words(d.draft) + ' words'); }
+  }
+});
+document.addEventListener('change', async e => {
+  const el = e.target;
+  if (el.dataset?.desk === 'length') deskPatch(el.dataset.id, { length: el.value.replace(/ \(.*\)$/, '') });
+  if (el.dataset?.voice) {
+    const m = store.get('muses', el.dataset.muse);
+    if (m) await store.save('muses', { ...structuredClone(m), voice: { ...(m.voice || {}), [el.dataset.voice]: el.value } });
+  }
+});
+
+// dictation into the plan (the browser's own speech-to-text)
+let rec = null;
+function toggleDictation(btn) {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('dictation needs chrome or edge'); return; }
+  if (rec) { rec.stop(); return; }
+  const ta = $('[data-desk=plan]');
+  if (!ta) return;
+  let base = ta.value;
+  rec = new SR();
+  rec.lang = /^en/i.test(navigator.language || '') ? navigator.language : 'en-GB';
+  rec.continuous = true; rec.interimResults = true;
+  const on = v => { btn.setAttribute('aria-pressed', String(v)); btn.classList.toggle('on', v); const l = $('.listening'); if (l) l.hidden = !v; };
+  rec.onresult = ev => {
+    let fin = '', live = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) { const r = ev.results[i]; if (r.isFinal) fin += r[0].transcript; else live += r[0].transcript; }
+    if (fin) base = (base ? base.replace(/\s+$/, '') + ' ' : '') + fin.trim();
+    ta.value = base + (live ? ' ' + live.trim() : '');
+    deskPatch(ta.dataset.id, { plan: base });
+  };
+  rec.onerror = ev => { if (ev.error === 'not-allowed') toast('the browser blocked the microphone'); };
+  rec.onend = () => { rec = null; on(false); ta.value = base; deskPatch(ta.dataset.id, { plan: base }); };
+  try { rec.start(); on(true); } catch { rec = null; }
+}
+
+async function deskAction(act, a) {
+  const id = a.dataset.id;
+  if (act === 'dictate') return toggleDictation(a);
+  if (act === 'deskreply') { const dr = $('#replydrawer'); if (dr) dr.hidden = !dr.hidden; return; }
+  if (act === 'deskstep') { if (rec) rec.stop(); deskPatch(id, { step: a.dataset.step }); return render(); }
+  if (act === 'beatdone') { const d = deskGet(id); d.outline[Number(a.dataset.i)].done = a.checked; deskSet(id, d); a.closest('li').classList.toggle('done', a.checked); return; }
+  if (act === 'deskcancel') { const d = deskGet(id); if (d.job) await cancelJob(d.job.id); deskPatch(id, { job: null }); return render(); }
+  const t = store.get('tales', id), x = t && deskCtx(t);
+  if (!t) return;
+  if (act === 'deskoutline') {
+    if (rec) rec.stop();
+    const d = deskGet(id);
+    if (!(d.plan || '').trim()) { toast('say or type what should happen first'); return; }
+    const job = { id: store.uid('job'), kind: 'outline', ...deskBundle(t, x), their_post: x.theirs?.text || '', plan: d.plan, length: (d.length || LENGTHS[0]) + (x.theirs ? ` (theirs is ${paraCount(x.theirs.text)} paragraphs, ${words(x.theirs.text)} words)` : '') };
+    if (await queueJob(job, { taleId: id })) { deskPatch(id, { job: { id: job.id, kind: 'outline' } }); render(); }
+  }
+  if (act === 'deskcheck') {
+    const d = deskGet(id);
+    if (!(d.draft || '').trim()) { toast('write something first'); return; }
+    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.draft };
+    if (await queueJob(job, { taleId: id, draft: d.draft })) { deskPatch(id, { job: { id: job.id, kind: 'check' } }); render(); }
+  }
+  if (act === 'deskvoice') {
+    if (!x.muse) return;
+    const job = { id: store.uid('job'), kind: 'voice', character: x.muse.name, profile: [x.muse.personality, x.muse.bio, ...(x.muse.stats || []).map(s => `${s.k}: ${s.v}`)].filter(Boolean).join('\n\n').slice(0, 6000), current_card: x.muse.voice || {} };
+    if (await queueJob(job, { taleId: id, museId: x.muse.id })) toast(`queued. in claude, say "${ASK}"`);
+  }
+  if (act === 'deskkeep') {
+    const d = deskGet(id);
+    deskPatch(id, { draft: a.dataset.which === 'after' ? applyFixes(d.before, d.fixes) : d.before, step: 'write', fixes: null, before: null });
+    toast(a.dataset.which === 'after' ? 'fixes kept' : 'back to your version');
+    return render();
+  }
+  if (act === 'deskcopy') { const d = deskGet(id); try { await navigator.clipboard.writeText(d.draft || ''); toast('copied'); } catch { toast("couldn't copy"); } }
+  if (act === 'desksave') {
+    const d = deskGet(id);
+    const text = (a.dataset.which === 'after' && d.fixes ? applyFixes(d.before, d.fixes) : d.draft || '').replace(/\s+$/, '');
+    if (!text.trim()) { toast('nothing to save yet'); return; }
+    if (!x.ch) { toast('start a thread for this tale first'); return; }
+    const c = structuredClone(store.get('threads', x.ch.id));
+    c.posts = [...(c.posts || []), { id: store.uid('post'), who: 'me', date: today(), text }];
+    await store.save('threads', c);
+    const tt = structuredClone(store.get('tales', id));
+    tt.turn = 'them'; tt.turnAt = Date.now(); tt.replyBy = ''; tt.last = today();
+    await store.save('tales', tt); await matchTurns('tales', tt);
+    deskSet(id, { step: 'plan', length: d.length });
+    queueCanon(tt, c, text);
+    toast('saved to the thread. waiting on them now');
+    location.hash = href('tales', id);
+  }
+}
+
+// every new post can bring new canon: ask Claude quietly when it's connected
+const CANON_CATS = ['people', 'places', 'objects', 'events', 'other'];
+function queueCanon(t, thread, text) {
+  if (!connector() || !text.trim()) return;
+  const x = deskCtx(t);
+  const job = { id: store.uid('job'), kind: 'canon', ...deskBundle(t, x), post: text.slice(0, 8000), thread: thread.name };
+  queueJob(job, { taleId: t.id, thread: thread.name });
+}
+
+// ---------- the book of canon: what's true in a tale ----------
+function canonBook(t) {
+  const id = t.id, pend = t.canonPending || [], all = t.canon || [];
+  const pendHtml = pend.length ? `<div class="canon-pend"><div class="head"><span class="lbl">✦ claude found ${pend.length} new fact${pend.length === 1 ? '' : 's'}</span><span class="grow"></span><button class="add" type="button" data-act="canonall" data-id="${esc(id)}">add all</button><button class="add" type="button" data-act="canonnone" data-id="${esc(id)}">skip all</button></div>
+    ${pend.map(f => `<div class="canon-row"><span class="lbl">${esc(f.category)}</span><span>${esc(f.fact)}${f.thread ? ` <span class="muted">· ${esc(f.thread)}</span>` : ''}</span><button class="btn" type="button" data-act="canonyes" data-id="${esc(id)}" data-cid="${esc(f.id)}">add</button><button class="add" type="button" data-act="canonno" data-id="${esc(id)}" data-cid="${esc(f.id)}">skip</button></div>`).join('')}</div>` : '';
+  const groups = CANON_CATS.map(c => [c, all.filter(f => f.category === c)]).filter(([, l]) => l.length);
+  const book = all.length ? `<div class="canon-book">${groups.map(([c, l]) => `<div class="canon-group" data-cat="${c}"><div class="lbl">${c}</div>${l.map(f => `<div class="canon-fact" data-cat="${c}"><div>${esc(f.fact)}</div><div class="muted">${esc(f.thread || '')}<button class="x" type="button" data-act="canondel" data-id="${esc(id)}" data-cid="${esc(f.id)}" aria-label="Remove this fact">×</button></div></div>`).join('')}</div>`).join('')}</div>`
+    : '<p class="empty">nothing written down yet. facts claude finds in new posts wait above for your ok; you can add your own below.</p>';
+  return sec('the book of canon.', "what's true in this tale.", pendHtml + `
+    ${all.length ? `<nav class="tabs canon-tabs" aria-label="Canon categories"><button class="tab on" type="button" data-canontab="">all</button>${groups.map(([c]) => `<button class="tab" type="button" data-canontab="${c}">${c}</button>`).join('')}<input type="search" class="canonsearch" placeholder="search the book" aria-label="Search the book of canon"></nav>` : ''}
+    ${book}
+    <form class="head canon-add" data-id="${esc(id)}"><select aria-label="Category">${CANON_CATS.map(c => `<option>${c}</option>`).join('')}</select><input type="text" placeholder="a fact, e.g. beau is afraid of thunder" aria-label="New fact" required><button class="add" type="submit">+ add a fact</button></form>`);
+}
+document.addEventListener('click', e => {
+  const tb = e.target.closest('[data-canontab]');
+  if (!tb) return;
+  tb.parentElement.querySelectorAll('[data-canontab]').forEach(b => b.classList.toggle('on', b === tb));
+  const cat = tb.dataset.canontab;
+  document.querySelectorAll('.canon-group').forEach(g => { g.hidden = !!cat && g.dataset.cat !== cat; });
+});
+document.addEventListener('input', e => {
+  if (!e.target.classList?.contains('canonsearch')) return;
+  const q = e.target.value.toLowerCase().trim();
+  document.querySelectorAll('.canon-fact').forEach(f => { f.hidden = !!q && !f.textContent.toLowerCase().includes(q); });
+});
+document.addEventListener('submit', async e => {
+  const f = e.target.closest?.('.canon-add');
+  if (!f) return;
+  e.preventDefault();
+  const fact = f.querySelector('input').value.trim();
+  if (!fact) return;
+  const t = structuredClone(store.get('tales', f.dataset.id));
+  t.canon = [...(t.canon || []), { id: store.uid('canon'), category: f.querySelector('select').value, fact, thread: '', at: Date.now() }];
+  await store.save('tales', t);
+});
+async function canonAction(act, a) {
+  const t = structuredClone(store.get('tales', a.dataset.id));
+  if (!t) return;
+  const cid = a.dataset.cid, pend = t.canonPending || [];
+  if (act === 'canonyes') { const f = pend.find(x => x.id === cid); if (f) t.canon = [...(t.canon || []), f]; t.canonPending = pend.filter(x => x.id !== cid); }
+  if (act === 'canonno') t.canonPending = pend.filter(x => x.id !== cid);
+  if (act === 'canonall') { t.canon = [...(t.canon || []), ...pend]; t.canonPending = []; }
+  if (act === 'canonnone') t.canonPending = [];
+  if (act === 'canondel') t.canon = (t.canon || []).filter(x => x.id !== cid);
+  await store.save('tales', t);
+}
+
+// ---------- claude connector settings ----------
+async function connAction(act) {
+  if (act === 'connsave') {
+    const url = ($('#connurl')?.value || '').trim().replace(/\/+$/, ''), key = ($('#connkey')?.value || '').trim();
+    if (url && !/^https:\/\/[^/]+$/.test(url) && !/^http:\/\/localhost(:\d+)?$/.test(url)) { toast('the address should look like https://ghostlight.yourname.workers.dev'); return; }
+    if (url && key) ls.set('gl.connector', JSON.stringify({ url, key })); else localStorage.removeItem('gl.connector');
+    toast(url && key ? 'connector saved' : 'connector removed');
+    render();
+  }
+  if (act === 'conntest') {
+    const c = connector();
+    if (!c) { toast('save the address and key first'); return; }
+    try { const r = await fetch(apiBase(c) + '/ping'); toast(r.ok ? 'connected ✓' : r.status === 404 ? 'the key or address is wrong' : 'the connector said ' + r.status); }
+    catch { toast("couldn't reach it. check the address"); }
+  }
+}
 
 // ---------- reply reminders ----------
 // The app keeps a short list of what's due in this browser; the service worker

@@ -1,0 +1,183 @@
+// Ghostlight connector: a tiny Cloudflare Worker that lets Claude (as a custom
+// connector in claude.ai) pick up writing-desk jobs from Ghostlight and send
+// the results back.
+//
+//   Ghostlight page  --PUT job-->      [ this worker + D1 ]  <--MCP tools--  Claude
+//   Ghostlight page  <--GET result--   [                  ]  --results-->
+//
+// Two secrets live in the worker's settings (never in this file):
+//   GHOSTLIGHT_KEY  a long random word; part of both the connector URL and the page's API calls
+//   (binding) DB    a D1 database
+//
+// Claude connector URL:   https://<your-worker>.workers.dev/mcp/<GHOSTLIGHT_KEY>
+// Ghostlight API base:    https://<your-worker>.workers.dev/api/<GHOSTLIGHT_KEY>
+
+const PAGE_ORIGIN = 'https://thesweetsage.github.io';
+const PROTOCOL = '2025-06-18';
+
+const RULES = `You are helping Diana with her roleplay replies in Ghostlight. Diana writes her own posts.
+- outline: give 4-7 short beats in order, following her plan exactly, each with 0-3 short phrase ideas (a few words each, never full sentences of prose). Match the length she asked for. Never write the reply itself. Write as her character only, never decide anything for the partner's character.
+- check: find typos, tense slips, name or pronoun slips, and contradictions with the canon list, the earlier posts and his reply. Return the smallest possible find/replace pairs; "find" must be copied exactly from her draft and be long enough to be unique. Do not restyle her voice or rewrite sentences that are fine.
+- canon: list only facts that the given post clearly establishes (people, places, objects, events, other). Short, one fact each, no guesses, nothing already in the canon list.
+- voice: fill a voice card for her muse from the profile given: how they talk, words or habits, what they never say, tells when lying or upset, what they call the people around them. Short lines.`;
+
+const TOOLS = [
+  {
+    name: 'get_desk',
+    description: 'Get the jobs waiting on the Ghostlight writing desk (reply outlines, draft checks, canon suggestions, voice cards), with everything needed for each. Call this when Diana mentions Ghostlight, her desk, an outline, a check, canon or a voice card.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false }
+  },
+  {
+    name: 'send_outline',
+    description: "Send the outline for an 'outline' job back to Ghostlight's desk.",
+    inputSchema: {
+      type: 'object', required: ['job_id', 'beats'], additionalProperties: false,
+      properties: {
+        job_id: { type: 'string' },
+        beats: { type: 'array', minItems: 1, items: { type: 'object', required: ['beat'], additionalProperties: false, properties: { beat: { type: 'string' }, phrases: { type: 'array', items: { type: 'string' } } } } },
+        note: { type: 'string', description: 'optional one-line note for Diana' }
+      }
+    }
+  },
+  {
+    name: 'send_fixes',
+    description: "Send fixes for a 'check' job. Ghostlight types them into Diana's draft live.",
+    inputSchema: {
+      type: 'object', required: ['job_id', 'fixes'], additionalProperties: false,
+      properties: {
+        job_id: { type: 'string' },
+        fixes: { type: 'array', items: { type: 'object', required: ['find', 'replace', 'kind', 'why'], additionalProperties: false, properties: { find: { type: 'string' }, replace: { type: 'string' }, kind: { type: 'string', enum: ['typo', 'tense', 'name', 'consistency', 'canon', 'grammar', 'other'] }, why: { type: 'string' } } } },
+        note: { type: 'string' }
+      }
+    }
+  },
+  {
+    name: 'suggest_canon',
+    description: "Send canon facts for a 'canon' job. Diana approves each one before it goes in the tale's book of canon.",
+    inputSchema: {
+      type: 'object', required: ['job_id', 'facts'], additionalProperties: false,
+      properties: {
+        job_id: { type: 'string' },
+        facts: { type: 'array', items: { type: 'object', required: ['category', 'fact'], additionalProperties: false, properties: { category: { type: 'string', enum: ['people', 'places', 'objects', 'events', 'other'] }, fact: { type: 'string' } } } }
+      }
+    }
+  },
+  {
+    name: 'send_voice_card',
+    description: "Send a voice card for a 'voice' job.",
+    inputSchema: {
+      type: 'object', required: ['job_id', 'card'], additionalProperties: false,
+      properties: {
+        job_id: { type: 'string' },
+        card: { type: 'object', additionalProperties: false, properties: { talks: { type: 'string' }, habits: { type: 'string' }, never: { type: 'string' }, tells: { type: 'string' }, calls: { type: 'string' } } }
+      }
+    }
+  }
+];
+const KINDS = ['outline', 'check', 'canon', 'voice'];
+const RESULT_KIND = { send_outline: 'outline', send_fixes: 'check', suggest_canon: 'canon', send_voice_card: 'voice' };
+
+async function kvGet(env, k) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, t INTEGER)').run();
+  const row = await env.DB.prepare('SELECT v FROM kv WHERE k = ?').bind(k).first();
+  return row ? JSON.parse(row.v) : null;
+}
+async function kvPut(env, k, v) {
+  await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, t INTEGER)').run();
+  await env.DB.prepare('INSERT INTO kv (k, v, t) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, t = excluded.t').bind(k, JSON.stringify(v), Date.now()).run();
+}
+async function kvDel(env, k) { await env.DB.prepare('DELETE FROM kv WHERE k = ?').bind(k).run(); }
+
+const json = (body, status = 200, extra = {}) => new Response(body === null ? null : JSON.stringify(body), { status, headers: { 'content-type': 'application/json', ...extra } });
+const cors = origin => ({ 'access-control-allow-origin': origin === PAGE_ORIGIN || /^http:\/\/localhost(:\d+)?$/.test(origin || '') ? origin : PAGE_ORIGIN, 'access-control-allow-methods': 'GET,PUT,DELETE,OPTIONS', 'access-control-allow-headers': 'content-type', 'vary': 'origin' });
+const same = (a, b) => { if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false; let d = 0; for (let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i); return d === 0; };
+
+// ---------- the page's side: queue a job, read its result ----------
+async function api(req, env, rest) {
+  const c = cors(req.headers.get('origin'));
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: c });
+  const [what, id] = rest;
+  if (what === 'job' && req.method === 'PUT') {
+    const job = await req.json();
+    if (!job || typeof job.id !== 'string' || !KINDS.includes(job.kind)) return json({ error: 'bad job' }, 400, c);
+    if (JSON.stringify(job).length > 400000) return json({ error: 'job too big' }, 413, c);
+    const jobs = ((await kvGet(env, 'jobs')) || []).filter(j => j.id !== job.id && Date.now() - j.queuedAt < 7 * 864e5);
+    jobs.push({ ...job, queuedAt: Date.now() });
+    await kvPut(env, 'jobs', jobs.slice(-20));
+    return json({ ok: true }, 200, c);
+  }
+  if (what === 'job' && req.method === 'DELETE' && id) {
+    await kvPut(env, 'jobs', ((await kvGet(env, 'jobs')) || []).filter(j => j.id !== id));
+    return json({ ok: true }, 200, c);
+  }
+  if (what === 'result' && req.method === 'GET' && id) {
+    const r = await kvGet(env, 'result:' + id);
+    return json(r || { pending: true }, 200, c);
+  }
+  if (what === 'result' && req.method === 'DELETE' && id) { await kvDel(env, 'result:' + id); return json({ ok: true }, 200, c); }
+  if (what === 'ping') return json({ ok: true }, 200, c);
+  return json({ error: 'not found' }, 404, c);
+}
+
+// ---------- Claude's side: a stateless MCP server over streamable HTTP ----------
+async function callTool(env, name, args) {
+  if (name === 'get_desk') {
+    const jobs = (await kvGet(env, 'jobs')) || [];
+    if (!jobs.length) return { text: 'The Ghostlight desk has no jobs waiting. Ask Diana to press the Claude button on her desk first.' };
+    return { text: RULES + '\n\nJobs waiting (oldest first):\n' + JSON.stringify(jobs, null, 1) };
+  }
+  const kind = RESULT_KIND[name];
+  if (!kind) throw new Error('unknown tool ' + name);
+  const jobs = (await kvGet(env, 'jobs')) || [];
+  const job = jobs.find(j => j.id === args.job_id);
+  if (!job) throw new Error('no job with id ' + args.job_id + ' (call get_desk first)');
+  if (job.kind !== kind) throw new Error(`job ${job.id} is a ${job.kind} job; use the matching tool`);
+  const { job_id, ...data } = args;
+  await kvPut(env, 'result:' + job_id, { kind, at: Date.now(), ...data });
+  await kvPut(env, 'jobs', jobs.filter(j => j.id !== job_id));
+  return { text: `sent to Ghostlight's desk (${kind}).` };
+}
+
+async function mcp(req, env) {
+  if (req.method === 'GET') return new Response('this endpoint takes POST', { status: 405, headers: { allow: 'POST' } });
+  if (req.method === 'DELETE') return new Response(null, { status: 204 });
+  if (req.method !== 'POST') return new Response(null, { status: 405 });
+  let msg;
+  try { msg = await req.json(); } catch { return json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } }, 400); }
+  const handle = async m => {
+    const { id, method, params } = m;
+    if (id === undefined || id === null) return null; // a notification: nothing to answer
+    const ok = result => ({ jsonrpc: '2.0', id, result });
+    const fail = (code, message) => ({ jsonrpc: '2.0', id, error: { code, message } });
+    try {
+      if (method === 'initialize') return ok({ protocolVersion: params?.protocolVersion || PROTOCOL, capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'ghostlight', version: '1.0.0' }, instructions: 'Ghostlight is Diana\'s roleplay tracker. Use get_desk to see what her writing desk is waiting for, then answer each job with the matching tool.' });
+      if (method === 'ping') return ok({});
+      if (method === 'tools/list') return ok({ tools: TOOLS });
+      if (method === 'tools/call') {
+        try { const r = await callTool(env, params?.name, params?.arguments || {}); return ok({ content: [{ type: 'text', text: r.text }] }); }
+        catch (e) { return ok({ content: [{ type: 'text', text: String(e.message || e) }], isError: true }); }
+      }
+      if (method === 'resources/list') return ok({ resources: [] });
+      if (method === 'prompts/list') return ok({ prompts: [] });
+      return fail(-32601, 'method not found: ' + method);
+    } catch (e) { return fail(-32603, String(e.message || e)); }
+  };
+  if (Array.isArray(msg)) {
+    const out = (await Promise.all(msg.map(handle))).filter(Boolean);
+    return out.length ? json(out) : new Response(null, { status: 202 });
+  }
+  const out = await handle(msg);
+  return out ? json(out) : new Response(null, { status: 202 });
+}
+
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    const [, area, key, ...rest] = url.pathname.split('/');
+    if (!env.GHOSTLIGHT_KEY || env.GHOSTLIGHT_KEY.length < 24) return new Response('set GHOSTLIGHT_KEY (24+ characters) in the worker settings', { status: 500 });
+    if (!same(key || '', env.GHOSTLIGHT_KEY)) return new Response('not found', { status: 404 });
+    if (area === 'mcp') return mcp(req, env);
+    if (area === 'api') return api(req, env, rest);
+    return new Response('not found', { status: 404 });
+  }
+};

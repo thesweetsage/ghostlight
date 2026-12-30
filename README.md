@@ -75,3 +75,26 @@ Sign-ins last about an hour. After that, the sidebar says "tap to reconnect driv
 - `js/musesheet.js` and `js/vendor/exceljs.js` (ExcelJS, MIT licence): the character sheet template, filled sheets and import.
 - `js/sheetdoc.js`: the Word character sheet.
 - `fonts/nightingale.ttf`: Nightingale by Francis Studio, free for personal use.
+
+
+## The writing desk and Claude
+
+Every tale has a **writing desk** (✎ on the tale page): plan your reply while reading theirs, get an outline from Claude, write, have Claude check it, then copy it for Discord and save it to the thread. New posts also get canon suggestions for the tale's **book of canon**.
+
+Claude works through your own Claude account, using a small connector you host for free on Cloudflare. The code is in `connector/worker.js`.
+
+### One-time setup (about 10 minutes)
+
+1. **Make a Cloudflare account** at dash.cloudflare.com (free).
+2. **Create the database:** Storage & Databases → D1 → Create database → name it `ghostlight`.
+3. **Create the worker:** Workers & Pages → Create → Start with Hello World → name it `ghostlight` → Deploy. Then Edit code, delete everything, paste the whole of `connector/worker.js`, and Deploy.
+4. **Connect the database:** in the worker, Settings → Bindings → Add → D1 database. Variable name `DB`, database `ghostlight`. Save.
+5. **Add the key:** Settings → Variables and Secrets → Add → type Secret, name `GHOSTLIGHT_KEY`, value: a long random password (at least 24 characters; a password manager can make one). Save and deploy.
+6. **Tell Ghostlight:** Settings → claude connector. Address: your worker's address (shown at the top of the worker page, like `https://ghostlight.yourname.workers.dev`). Key: the same password. Save, then press *test it*.
+7. **Tell Claude:** Ghostlight now shows the connector link. In Claude: Settings → Connectors → Add custom connector, name it Ghostlight, paste the link, Add.
+
+### Using it
+
+Press a Claude button on the desk (outline, check, or *ask claude to draft it* on a voice card), then in any Claude chat say **"check my ghostlight desk"**. Claude picks up everything waiting and sends the answers back; the desk updates by itself. Canon suggestions from new posts wait on the tale page until you add or skip them.
+
+Keep the connector link private: anyone with it can read the jobs waiting on your desk.
