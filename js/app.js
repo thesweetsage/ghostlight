@@ -691,6 +691,7 @@ function vPartners(q) {
       <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import partners<input type="file" id="partnerimport" accept=".xlsx" hidden></label>
       ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me. drag ⋮⋮ to put the ones that matter most first.</div>
+    <p class="count"><span class="n">${livePartners().length}</span> partner${livePartners().length === 1 ? '' : 's'}${stage || turn ? ` · ${list.length} shown here` : ''}</p>
     <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.filter(s => s !== 'ended').map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}<a class="tab" href="#/archive">ended ›</a></nav>
     <div class="list" data-order="partners">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
 }

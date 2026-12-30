@@ -281,3 +281,6 @@ body.reordering, body.reordering * { cursor: grabbing !important; user-select: n
 .ltime.asleep { color: var(--dim); opacity: .75; }
 details.arch { margin-top: 12px; }
 details.arch summary { cursor: pointer; color: var(--dim); font-family: 'Roboto Condensed', sans-serif; text-transform: uppercase; font-size: 13px; padding: 6px 0; }
+
+.count { margin: -4px 0 14px; font-family: 'Roboto Condensed', sans-serif; text-transform: uppercase; letter-spacing: .04em; color: var(--dim); }
+.count .n { font-family: 'Great Vibes', cursive; font-size: 34px; color: var(--white); text-transform: none; letter-spacing: 0; margin-right: 4px; vertical-align: -4px; }
