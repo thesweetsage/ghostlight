@@ -1320,18 +1320,25 @@ document.addEventListener('change', async e => {
     for (const r of rows) {
       const match = store.all('partners').find(p => norm(p.name) === norm(r.name) || (r.tumblr && norm(p.tumblr) === norm(r.tumblr)) || (r.discord && norm(p.discord) === norm(r.discord)));
       if (match) {
-        // fill in only what's missing; never overwrite
+        // the sheet wins: short details update when they differ; about and
+        // preferences update when the sheet's text is longer (has more in it)
         const x = structuredClone(match);
+        const prevTurn = x.turn || '';
         let changed = false;
-        ['tumblr', 'discord', 'platform', 'stage', 'turn', 'about', 'prefs'].forEach(k => { if (r[k] && !x[k]) { x[k] = r[k]; changed = true; } });
+        ['name', 'tumblr', 'discord', 'platform', 'stage', 'turn', 'tz'].forEach(k => { if (r[k] && r[k] !== (x[k] || '')) { x[k] = r[k]; changed = true; } });
+        ['about', 'prefs'].forEach(k => { if (r[k] && r[k] !== (x[k] || '') && r[k].length > (x[k] || '').length) { x[k] = r[k]; changed = true; } });
         if (r.flag && !x.flag) { x.flag = true; changed = true; }
-        if (r.tz && !x.tz) { x.tz = r.tz; changed = true; }
         const facts = sheetFacts(r);
         if (facts.length) {
-          x.aboutFacts = [...(x.aboutFacts || [])];
-          facts.forEach(f => { const have = x.aboutFacts.find(g => g.k === f.k); if (!have) { x.aboutFacts.push(f); changed = true; } else if (!have.v) { have.v = f.v; changed = true; } });
+          x.aboutFacts = (x.aboutFacts || []).map(g => ({ ...g }));
+          facts.forEach(f => { const have = x.aboutFacts.find(g => g.k === f.k); if (!have) { x.aboutFacts.push(f); changed = true; } else if (have.v !== f.v) { have.v = f.v; changed = true; } });
         }
-        if (changed) { if (r.turn && x.turn === r.turn) x.turnAt = Date.now(); await store.save('partners', x); updated++; updNames.push(x.name); }
+        if (changed) {
+          if ((x.turn || '') !== prevTurn) x.turnAt = Date.now();
+          await store.save('partners', x);
+          await matchTurns('partners', x, prevTurn);
+          updated++; updNames.push(x.name);
+        }
       } else {
         await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: !!r.flag, tz: r.tz || '', aboutFacts: sheetFacts(r), about: r.about || '', prefs: r.prefs || '', notes: '' });
         added++; newNames.push(r.name);
@@ -1340,7 +1347,7 @@ document.addEventListener('change', async e => {
     const dlg = $('#ed');
     dlg.innerHTML = `<div class="ed"><h2 class="t">partners imported.</h2>
       <p>${added} added${added ? ': ' + esc(newNames.join(', ')) : ''}.</p>
-      <p>${updated} already here got missing details filled in${updated ? ': ' + esc(updNames.join(', ')) : ''}.</p>
+      <p>${updated} already here were updated${updated ? ': ' + esc(updNames.join(', ')) : ''}.</p>
       ${rows.length - added - updated ? `<p class="muted">${rows.length - added - updated} already here had nothing new.</p>` : ''}
       <div class="foot"><div></div><div><button type="button" class="btn solid" data-act="cancel">done</button></div></div></div>`;
     dlg.showModal();

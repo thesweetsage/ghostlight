@@ -207,7 +207,7 @@ export async function downloadPartnerSheet() {
     'pronouns, age, where they live, job, pets: these fill the quick facts on "about them".',
     'time zone: EST, CST, MST, PST, GMT, CET, AEST, or a city zone like America/New_York. it gives them a clock in ghostlight.',
     'about them: one fact per line (alt+enter in excel), e.g. 31, front-end developer, 3 dogs.',
-    'import it on the partners page with "import partners". anyone already in ghostlight (same name or handle) only gets the details they\'re missing; nothing you wrote is overwritten.'
+    'import it on the partners page with "import partners". anyone already in ghostlight (same name or handle) is updated from the sheet: details that differ are replaced, and about them / preferences are replaced when the sheet\'s text is longer.'
   ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; if (i === 0) c.font = { bold: true, size: 14 }; });
   const ws = wb.addWorksheet('partners');
   header(ws, P_COLS.map(c => c[1]));
