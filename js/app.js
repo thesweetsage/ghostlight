@@ -524,20 +524,32 @@ function calendarSection() {
   const start = new Date(Y, M - 1, 1 - ((first.getDay() + 6) % 7)); // weeks start on monday
   const byDay = {};
   items.filter(i => i.due).forEach(i => { const d = i.due.date < now ? now : i.due.date; (byDay[d] = byDay[d] || []).push(i); });
+  // to-dos with a due date sit on the calendar too (overdue ones on today)
+  store.all('todos').filter(td => !td.done && td.due).forEach(td => { const d = td.due < now ? now : td.due; (byDay[d] = byDay[d] || []).push({ todo: td }); });
+  const todoFace = td => {
+    const [k, lid] = (td.link || '').split(':'), x = k && lid && store.get(k, lid);
+    const tl = k === 'threads' && x ? store.get('tales', x.taleId) : k === 'tales' ? x : null;
+    const p = k === 'partners' ? x : tl ? store.get('partners', tl.partnerId) : null;
+    const name = p?.name || td.name.split(' ').slice(0, 2).join(' ');
+    const late = td.due < now;
+    return `<button type="button" class="av todo${late ? ' late' : ''}" data-edit="todos" data-id="${esc(td.id)}" aria-label="To do: ${esc(td.name)}${p ? ', ' + esc(p.name) : ''}"><span class="avname">✓ ${esc(name)}</span><span class="tip" role="tooltip"><span class="chip">${late ? 'overdue to-do · was due ' + esc(tr.niceDate(td.due)) : 'to do · due ' + (td.due === now ? 'today' : esc(tr.niceDate(td.due)))}</span>
+      <span style="display:block;margin-top:8px;color:#fff">${esc(td.name)}</span>${x ? `<span style="display:block">for ${esc(x.name)}${p && p !== x ? ' · ' + esc(p.name) : ''}</span>` : ''}${td.notes ? `<span class="muted" style="display:block">${esc(td.notes)}</span>` : ''}</span></button>`;
+  };
   const face = i => {
+    if (i.todo) return todoFace(i.todo);
     const r = i.kind === 'tales' && store.get('relationships', i.x.relationshipId);
     const c = r && store.get('characters', r.characterId);
-    const name = c ? c.name.split(' ')[0] : i.p?.name || '?';
+    const name = i.p?.name || (c ? c.name.split(' ')[0] : '?');
     const late = i.due.date < now;
     const chapters = i.kind === 'tales' ? chaptersOf(i.x.id) : [];
     const cur = chapters[chapters.length - 1];
     const tip = `<span class="tip" role="tooltip"><span class="chip">${late ? 'overdue · was due ' + esc(tr.niceDate(i.due.date)) : 'your turn · due ' + (i.due.date === now ? 'today' : esc(tr.niceDate(i.due.date)))}</span>
       <span class="t" style="font-size:20px;display:block;margin-top:8px">${esc(name)}.</span>
-      ${c && i.p ? `<span style="display:block">${esc(i.p.name)}'s muse${r ? ' · ' + esc(relName(r)) : ''}</span>` : ''}
+      ${c ? `<span style="display:block">${esc(c.name)}${r ? ' · ' + esc(relName(r)) : ''}</span>` : ''}
       ${i.kind === 'tales' ? `<span style="display:block"><b style="color:#fff">${esc(i.x.name)}</b>${cur ? `, thread ${ROMAN(chapters.length)}. ${esc(cur.name)}` : ''}</span>` : '<span style="display:block">ooc, no tale yet</span>'}
       ${i.p?.tz ? `<span style="display:block">their time: ${theirTime(i.p, true)}</span>` : ''}
       <span class="muted" style="display:block">${i.x.last ? 'they replied ' + esc(tr.niceDate(i.x.last)) + ' · ' : ''}${i.due.manual ? 'date you set' : 'pace: ' + esc(PACE_LABEL(i.due.pace))}</span></span>`;
-    return `<a class="av${late ? ' late' : ''}" href="${href(i.kind, i.x.id)}" aria-label="${esc(name)}, ${esc(i.x.name)}">${c?.portrait ? pic(c.portrait, 'avimg', name) : `<span class="avname">${esc(name)}</span>`}${tip}</a>`;
+    return `<a class="av${late ? ' late' : ''}" href="${href(i.kind, i.x.id)}" aria-label="${esc(name)}, ${esc(i.x.name)}"><span class="avname">${esc(name)}</span>${tip}</a>`;
   };
   let cells = ['mon', 'tue', 'wed', 'thu', 'fri', 'sat', 'sun'].map(d => `<div class="dow">${d}</div>`).join('');
   for (let k = 0; k < 42; k++) {
