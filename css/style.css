@@ -275,3 +275,9 @@ a.btn { display: inline-flex; align-items: center; }
 [data-order] > .item .grip:hover, [data-order] > .item .grip:focus-visible { color: var(--white); }
 .item.dragging { background: rgba(121, 22, 19, .32); outline: 1px dashed var(--red); }
 body.reordering, body.reordering * { cursor: grabbing !important; user-select: none; -webkit-user-select: none; }
+
+/* their local time */
+.ltime { white-space: nowrap; }
+.ltime.asleep { color: var(--dim); opacity: .75; }
+details.arch { margin-top: 12px; }
+details.arch summary { cursor: pointer; color: var(--dim); font-family: 'Roboto Condensed', sans-serif; text-transform: uppercase; font-size: 13px; padding: 6px 0; }

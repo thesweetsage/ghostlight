@@ -60,6 +60,37 @@ function byPriority(kind, list) {
   const r = x => (pos.has(x.id) ? pos.get(x.id) : 1e9);
   return [...list].sort((a, b) => r(a) - r(b) || (a.createdAt || 0) - (b.createdAt || 0));
 }
+// ---------- archive: finished tales and ended partners leave the everyday lists ----------
+const isEnded = p => p?.stage === 'ended';
+const isArchived = t => t.stage === 'finished' || isEnded(store.get('partners', t.partnerId));
+const liveTales = () => store.all('tales').filter(t => !isArchived(t));
+const livePartners = () => store.all('partners').filter(p => !isEnded(p));
+
+// ---------- their local time ----------
+const tzShort = z => { try { return new Intl.DateTimeFormat('en-US', { timeZone: z, timeZoneName: 'short' }).formatToParts(new Date()).find(x => x.type === 'timeZoneName')?.value || ''; } catch { return ''; } };
+const TZ_COMMON = [['America/New_York', 'US east coast'], ['America/Chicago', 'US central'], ['America/Denver', 'US mountain'], ['America/Los_Angeles', 'US west coast'], ['America/Toronto', 'Canada east'], ['Europe/London', 'UK & Ireland'], ['Europe/Lisbon', 'Portugal'], ['Europe/Paris', 'central Europe'], ['Europe/Athens', 'eastern Europe'], ['Asia/Kolkata', 'India'], ['Asia/Manila', 'Philippines'], ['Asia/Tokyo', 'Japan'], ['Australia/Sydney', 'Australia east'], ['Pacific/Auckland', 'New Zealand']];
+let tzCache = null;
+function TZ_OPTS() {
+  if (!tzCache) {
+    let all = []; try { all = Intl.supportedValuesOf('timeZone'); } catch {}
+    tzCache = [{ v: '', l: 'not set' }, ...TZ_COMMON.map(([z, l]) => ({ v: z, l: `${l} (${tzShort(z)})` })),
+      ...all.filter(z => !TZ_COMMON.some(c => c[0] === z)).map(z => ({ v: z, l: `${z.replace(/_/g, ' ')} (${tzShort(z)})` }))];
+  }
+  return tzCache;
+}
+// "19:23", dimmed with a moon between 23:00 and 08:00 their time; long adds the zone and "probably asleep"
+function theirTime(p, long = false) {
+  if (!p?.tz) return '';
+  try {
+    const d = new Date();
+    const t = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: p.tz });
+    const h = Number(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: p.tz }).format(d));
+    const night = h >= 23 || h < 8;
+    return `<span class="ltime${night ? ' asleep' : ''}" data-tz="${esc(p.tz)}" data-long="${long ? 1 : ''}" title="their time${night ? ', probably asleep' : ''}">${night ? '☾ ' : ''}${esc(t)}${long ? ` ${esc(tzShort(p.tz))}${night ? ' · probably asleep' : ''}` : ''}</span>`;
+  } catch { return ''; }
+}
+setInterval(() => document.querySelectorAll('.ltime[data-tz]').forEach(el => { el.outerHTML = theirTime({ tz: el.dataset.tz }, !!el.dataset.long); }), 30000);
+
 const grip = (name) => `<span class="grip" role="button" tabindex="0" aria-label="Move ${esc(name)}: drag, or use the up and down arrow keys" title="drag to set priority">⋮⋮</span>`;
 const relsOfMuse = mid => store.all('relationships').filter(r => r.museId === mid);
 const relsOfChar = cid => store.all('relationships').filter(r => r.characterId === cid);
@@ -144,6 +175,7 @@ const SCHEMA = {
     { key: 'name', label: 'name', req: 1 },
     { key: 'tumblr', label: 'tumblr handle', half: 1 },
     { key: 'discord', label: 'discord handle', half: 1 },
+    { key: 'tz', label: 'their time zone', type: 'select', options: () => TZ_OPTS(), half: 1 },
     { key: 'platform', label: 'where we write now', half: 1, list: ['Discord', 'Tumblr', 'Tumblr IMs', 'Discord & Tumblr'] },
     { key: 'stage', label: 'stage', type: 'select', options: PARTNER_STAGES, half: 1 },
     { key: 'turn', label: 'whose turn (ooc)', type: 'select', options: TURN_OPTS, half: 1 },
@@ -385,7 +417,7 @@ function partnerRow(p) {
   return `<a class="item" data-id="${esc(p.id)}" href="${href('partners', p.id)}">${grip(p.name)}
     <span class="nm">${esc(p.name)}</span>
     <span class="meta">${esc([p.tumblr ? 'tumblr: ' + p.tumblr : '', p.discord ? 'discord: ' + p.discord : ''].filter(Boolean).join(' · ') || p.platform || '')}</span>
-    <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
+    <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}${p.tz ? ' · ' + theirTime(p) : ''}</span>
     <span>${turnChip(turnOf(p).turn)}</span></a>`;
 }
 function taleRow(t) {
@@ -427,7 +459,7 @@ async function matchTurns(kind, item, prevTurn) {
 // my priority first; partners I haven't ranked yet follow, longest waiting first
 const turnItems = turn => {
   const pos = new Map(store.orderOf('partners').map((id, i) => [id, i]));
-  return store.all('partners').filter(p => turnOf(p).turn === turn)
+  return livePartners().filter(p => turnOf(p).turn === turn)
     .map(p => ({ row: partnerRow(p), last: turnOf(p).last, rank: pos.has(p.id) ? pos.get(p.id) : 1e9 }))
     .sort((a, b) => a.rank - b.rank || (a.last || '9').localeCompare(b.last || '9'));
 };
@@ -470,12 +502,12 @@ function dueOf(x, partner) {
 // everything I owe, with its due date (tales, plus partners with no open tale)
 function dueItems() {
   const out = [];
-  store.all('tales').filter(t => t.stage !== 'finished' && t.stage !== 'on hiatus').forEach(t => {
+  liveTales().filter(t => t.stage !== 'on hiatus').forEach(t => {
     const p = store.get('partners', t.partnerId);
     const due = dueOf(t, p);
     if (t.turn === 'me') out.push({ kind: 'tales', x: t, p, due });
   });
-  store.all('partners').filter(p => !openTales(p.id).length).forEach(p => { const due = dueOf(p, null); if (p.turn === 'me') out.push({ kind: 'partners', x: p, p, due }); });
+  livePartners().filter(p => !openTales(p.id).length).forEach(p => { const due = dueOf(p, null); if (p.turn === 'me') out.push({ kind: 'partners', x: p, p, due }); });
   return out;
 }
 let calMonth = null; // 'YYYY-MM'
@@ -499,6 +531,7 @@ function calendarSection() {
       <span class="t" style="font-size:20px;display:block;margin-top:8px">${esc(name)}.</span>
       ${c && i.p ? `<span style="display:block">${esc(i.p.name)}'s muse${r ? ' · ' + esc(relName(r)) : ''}</span>` : ''}
       ${i.kind === 'tales' ? `<span style="display:block"><b style="color:#fff">${esc(i.x.name)}</b>${cur ? `, thread ${ROMAN(chapters.length)}. ${esc(cur.name)}` : ''}</span>` : '<span style="display:block">ooc, no tale yet</span>'}
+      ${i.p?.tz ? `<span style="display:block">their time: ${theirTime(i.p, true)}</span>` : ''}
       <span class="muted" style="display:block">${i.x.last ? 'they replied ' + esc(tr.niceDate(i.x.last)) + ' · ' : ''}${i.due.manual ? 'date you set' : 'pace: ' + esc(PACE_LABEL(i.due.pace))}</span></span>`;
     return `<a class="av${late ? ' late' : ''}" href="${href(i.kind, i.x.id)}" aria-label="${esc(name)}, ${esc(i.x.name)}">${c?.portrait ? pic(c.portrait, 'avimg', name) : `<span class="avname">${esc(name)}</span>`}${tip}</a>`;
   };
@@ -530,8 +563,8 @@ function todoSection() {
 
 function vDashboard() {
   const owe = turnItems('me'), wait = turnItems('them');
-  const plotting = store.all('partners').filter(p => p.stage === 'plotting').length;
-  const active = store.all('tales').filter(t => t.stage === 'active').length;
+  const plotting = livePartners().filter(p => p.stage === 'plotting').length;
+  const active = liveTales().filter(t => t.stage === 'active').length;
   const tallies = [[owe.length, 'i owe a reply', '#/partners?turn=me'], [wait.length, 'waiting on them', '#/partners?turn=them'], [plotting, 'partners plotting', '#/partners?stage=plotting'], [active, 'active tales', '#/tales?stage=active']];
   const muses = store.all('muses');
   const wanted = store.all('plots').filter(p => (p.status || 'wanted') === 'wanted');
@@ -541,7 +574,7 @@ function vDashboard() {
     ${todoSection()}
     ${sec('your turn.', 'replies i owe.', owe.length ? `<div class="list" data-order="partners">${owe.map(x => x.row).join('')}</div>` : '<p class="empty">all caught up. nobody is waiting on you.</p>')}
     ${sec('waiting on them.', 'no rush, ever.', wait.length ? `<div class="list" data-order="partners">${wait.map(x => x.row).join('')}</div>` : '<p class="empty">nothing pending.</p>')}
-    ${sec('partners.', "who's writing with me.", `<div class="list" data-order="partners">${byPriority('partners', store.all('partners')).map(partnerRow).join('')}</div>`)}
+    ${sec('partners.', "who's writing with me.", `<div class="list" data-order="partners">${byPriority('partners', livePartners()).map(partnerRow).join('')}</div>`)}
     <div class="row">
       ${sec('muses.', 'mine, all mine.', `<div class="grid2" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr))">${muses.map(m => `<a class="pcard" href="${href('muses', m.id)}">${pic(m.portrait, '', m.name + "'s portrait")}<span class="t" style="font-size:19px">${esc(m.name)}.</span><span class="muted">${esc(m.title || '')}</span></a>`).join('')}</div>`)}
       ${sec('plots wanted.', 'stories looking for a partner.', `<div class="list">${wanted.map(p => `<a class="item" style="grid-template-columns:minmax(0,1fr) auto" href="${href('plots', p.id)}"><span style="color:#fff">${esc(p.name)}</span><span class="meta" style="text-align:right">${esc((p.tags || [])[0] || '')}</span></a>`).join('') || '<p class="empty">none listed.</p>'}</div>`)}
@@ -650,7 +683,7 @@ function vMuse(id) {
 
 function vPartners(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
-  let list = byPriority('partners', store.all('partners'));
+  let list = byPriority('partners', livePartners());
   if (stage) list = list.filter(p => p.stage === stage);
   if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
@@ -658,7 +691,7 @@ function vPartners(q) {
       <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
       <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import partners<input type="file" id="partnerimport" accept=".xlsx" hidden></label>
       ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me. drag ⋮⋮ to put the ones that matter most first.</div>
-    <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}</nav>
+    <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.filter(s => s !== 'ended').map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}<a class="tab" href="#/archive">ended ›</a></nav>
     <div class="list" data-order="partners">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
 }
 
@@ -683,13 +716,15 @@ function vPartner(id) {
   if (!p) return notFound();
   const chars = charsOf(id), threads = talesOf(id);
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
-  return `<a class="back" href="#/partners">‹ all partners</a>
+  const live = threads.filter(t => t.stage !== 'finished'), done = threads.filter(t => t.stage === 'finished');
+  return `<a class="back" href="${isEnded(p) ? '#/archive' : '#/partners'}">‹ ${isEnded(p) ? 'archive' : 'all partners'}</a>
     <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc(p.platform ? 'writing on ' + p.platform + '.' : 'a writing partner.')}</div>
     ${p.tumblr || p.discord ? `<div class="head" style="margin-bottom:12px">${p.tumblr ? `<span class="chip">tumblr</span> <a class="keep" href="${esc(tumblrUrl(p.tumblr))}" target="_blank" rel="noopener">${esc(p.tumblr)}</a>` : ''}${p.discord ? `<span class="chip" style="margin-left:${p.tumblr ? '14px' : '0'}">discord</span> <span class="keep">${esc(p.discord)}</span> <button class="add" type="button" data-act="copy" data-text="${esc(p.discord)}" style="min-height:32px;padding:3px 10px">copy</button>` : ''}</div>` : ''}
+    ${p.tz ? `<div class="head" style="margin-bottom:12px"><span class="chip">their time</span> ${theirTime(p, true)}</div>` : ''}
     <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div>${openTales(id).length ? `<p class="lbl" style="margin-top:12px">reply pace: ${esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')}</p>` : replyByBar('partners', p, null)}</section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
-      ${sec('tales.', "what we're writing.", (threads.length ? `<div class="list" data-order="tales">${threads.map(taleRow).join('')}</div>` : '<p class="empty">no tales yet.</p>') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
+      ${sec('tales.', "what we're writing.", (live.length ? `<div class="list" data-order="tales">${live.map(taleRow).join('')}</div>` : `<p class="empty">${done.length ? 'nothing open right now.' : 'no tales yet.'}</p>`) + (done.length ? `<details class="arch"><summary>finished tales (${done.length})</summary><div class="list">${done.map(taleRow).join('')}</div></details>` : '') + newBtn('tales', '+ start a tale', { partnerId: id, platform: p.platform || '' }))}
     </div>
     ${plots.length ? sec('plots.', 'stories we share.', `<div class="tags">${plots.map(pl => `<a class="chip ghost" href="${href('plots', pl.id)}">${esc(pl.name)}</a>`).join('')}</div>`) : ''}
     ${aboutThem(p)}
@@ -776,13 +811,13 @@ function vPlot(id) {
 
 function vTales(q) {
   const stage = q.get('stage') || '', turn = q.get('turn') || '';
-  let list = byPriority('tales', store.all('tales'));
+  let list = byPriority('tales', liveTales());
   if (stage) list = list.filter(t => t.stage === stage);
   if (turn) list = list.filter(t => t.turn === turn);
-  const extra = turn ? byPriority('partners', store.all('partners')).filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
+  const extra = turn ? byPriority('partners', livePartners()).filter(p => turnOf(p).turn === turn && !openTales(p.id).length) : [];
   const tab = (label, k, v) => { const on = v ? (k === 'stage' ? stage : turn) === v : !stage && !turn; return `<a class="tab${on ? ' on' : ''}" href="#/tales${v ? `?${k}=${encodeURIComponent(v)}` : ''}">${esc(label)}</a>`; };
   return `<section><div class="head"><div class="grow"><h1 class="t">tales.</h1></div>${newBtn('tales', '+ new tale')}</div><div class="sub">every story, thread by thread. drag ⋮⋮ to put the ones that matter most first.</div>
-    <nav class="tabs" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.map(s => tab(s, 'stage', s)).join('')}</nav>
+    <nav class="tabs" aria-label="Filter tales" style="margin-bottom:14px">${tab('all', '', '')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}${TALE_STAGES.filter(s => s !== 'finished').map(s => tab(s, 'stage', s)).join('')}<a class="tab" href="#/archive">finished ›</a></nav>
     ${list.length ? `<div class="list" data-order="tales">${list.map(taleRow).join('')}</div>` : (extra.length ? '' : '<p class="empty">no tales here.</p>')}</section>
     ${extra.length ? sec('partners.', 'no tale yet, listed by their ooc turn.', `<div class="list" data-order="partners">${extra.map(partnerRow).join('')}</div>`) : ''}`;
 }
@@ -946,15 +981,28 @@ function vSettings() {
       <p class="just" style="max-width:720px">a reply is due the day they replied plus your pace (set on each partner, or on a tale). if they reply late at night, it counts from the next day. a date you set with "reply by" always wins, and clears when you reply.</p>
       <label class="lbl" for="cutoff">late night starts at</label>
       <select id="cutoff" class="datein" style="margin-left:8px">${[18, 19, 20, 21, 22, 23, 24].map(h => `<option value="${h}"${cutoff() === h ? ' selected' : ''}>${h === 24 ? 'never (always count the same day)' : h + ':00'}</option>`).join('')}</select>`)}
+    ${sec('reply reminders.', 'a nudge on your phone.', `
+      <p class="just" style="max-width:720px">ghostlight can send you a notification when replies are due or overdue. it works once ghostlight is installed on your android phone: open it in chrome, tap the ⋮ menu and choose "install app" (or "add to home screen"), then open it from the new icon and switch reminders on here. chrome decides when to check, about once a day, so it is a nudge rather than an alarm at an exact time.</p>
+      <div class="head"><button class="btn solid" type="button" data-act="reminders">${ls.get('gl.remind') === '1' ? 'turn reminders off' : 'turn reminders on'}</button><button class="btn" type="button" data-act="testremind">send a test</button><span class="muted" id="remindstate"></span></div>`)}
     ${sec('backup.', 'a copy for safekeeping.', `
       <p class="just" style="max-width:720px">download everything you've written as one file (pictures stay in this browser and in drive), or load a backup back in.</p>
       <div class="head"><button class="btn" type="button" data-act="export">download backup</button><label class="btn" style="display:inline-flex;align-items:center">load a backup<input type="file" accept="application/json,.json" id="importfile" hidden></label></div>`)}`;
 }
 
+function vArchive() {
+  const upd = (a, b) => (b.updatedAt || 0) - (a.updatedAt || 0);
+  const partners = store.all('partners').filter(isEnded).sort(upd);
+  const tales = store.all('tales').filter(isArchived).sort(upd);
+  return `<section><h1 class="t">archive.</h1><div class="sub">finished tales and ended partners, kept but out of the way.</div>
+    <p class="muted">a tale lands here when you set it to finished, and a partner when you set them to ended (their tales come along). change the stage back to bring them out again.</p></section>
+    ${sec('finished tales.', 'the stories we told.', tales.length ? `<div class="list">${tales.map(taleRow).join('')}</div>` : '<p class="empty">nothing finished yet.</p>')}
+    ${sec('ended partners.', 'who i used to write with.', partners.length ? `<div class="list">${partners.map(partnerRow).join('')}</div>` : '<p class="empty">nobody here.</p>')}`;
+}
+
 function notFound() { return `<section><h1 class="t">nothing here.</h1><div class="sub">this page has faded.</div><p><a href="#/">back to the ledger ›</a></p></section>`; }
 
 // ---------- router ----------
-const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship', 'sheet']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/tales', 'v. tales', ['tales', 'tale', 'thread', 'read', 'readtale']], ['#/settings', 'vi. settings', ['settings']]];
+const NAV = [['#/', 'i. dashboard', ['']], ['#/muses', 'ii. muses', ['muses', 'muse', 'relationship', 'sheet']], ['#/partners', 'iii. partners', ['partners', 'partner', 'character']], ['#/plots', 'iv. plots', ['plots', 'plot']], ['#/tales', 'v. tales', ['tales', 'tale', 'thread', 'read', 'readtale']], ['#/archive', 'vi. archive', ['archive']], ['#/settings', 'vii. settings', ['settings']]];
 
 function parse() {
   const raw = location.hash.replace(/^#\/?/, '');
@@ -966,7 +1014,7 @@ function parse() {
 let lastKey = '';
 function render() {
   const { page, id, anchor, q } = parse();
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), settings: vSettings };
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -979,7 +1027,7 @@ function render() {
   if (anchor && page !== 'sheet') document.getElementById(anchor)?.scrollIntoView();
   else if (keepScroll) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
-  if (page === 'settings') { paintSync(); sync.preload(); }
+  if (page === 'settings') { paintSync(); sync.preload(); remindState(); }
   lastKey = key;
 }
 
@@ -1065,6 +1113,8 @@ document.addEventListener('click', async e => {
   const a = e.target.closest('[data-act]');
   if (!a) return;
   const act = a.dataset.act;
+  if (act === 'reminders') { await toggleReminders(); return; }
+  if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
   const id = a.dataset.id;
 
@@ -1328,13 +1378,58 @@ sync.onStatus((s, t) => {
   paintSync();
 });
 
+// ---------- reply reminders ----------
+// The app keeps a short list of what's due in this browser; the service worker
+// reads it when chrome wakes it (periodic background sync) and notifies once a day.
+async function saveReminders() {
+  try {
+    const items = dueItems().filter(i => i.due).map(i => ({ name: i.kind === 'tales' ? `${i.x.name}${i.p ? ' (' + i.p.name + ')' : ''}` : `${i.x.name} (ooc)`, date: i.due.date }));
+    const rec = (await store.getKv('reminders')) || {};
+    await store.putKv('reminders', { ...rec, on: ls.get('gl.remind') === '1', items });
+  } catch {}
+}
+async function remindState() {
+  const el = $('#remindstate'); if (!el) return;
+  let msg = '';
+  if (!('Notification' in window) || !('serviceWorker' in navigator)) msg = 'this browser cannot show notifications.';
+  else if (Notification.permission === 'denied') msg = 'notifications are blocked for ghostlight in your browser settings.';
+  else if (ls.get('gl.remind') === '1') {
+    let bg = '';
+    try { bg = (await navigator.permissions.query({ name: 'periodic-background-sync' })).state; } catch {}
+    msg = bg === 'granted' ? 'reminders are on.' : 'reminders are on, but chrome only checks in the background once ghostlight is installed as an app.';
+  }
+  el.textContent = msg;
+}
+async function toggleReminders() {
+  if (ls.get('gl.remind') === '1') {
+    ls.set('gl.remind', '0');
+    try { const reg = await navigator.serviceWorker.ready; await reg.periodicSync?.unregister('gl-reminders'); } catch {}
+  } else {
+    if (!('Notification' in window)) { toast('this browser cannot show notifications'); return; }
+    if ((await Notification.requestPermission()) !== 'granted') { toast('notifications were not allowed'); render(); return; }
+    ls.set('gl.remind', '1');
+    try { const reg = await navigator.serviceWorker.ready; await reg.periodicSync?.register('gl-reminders', { minInterval: 12 * 60 * 60 * 1000 }); } catch {}
+  }
+  await saveReminders();
+  render();
+  toast(ls.get('gl.remind') === '1' ? 'reminders on' : 'reminders off');
+}
+async function testReminder() {
+  if (!('Notification' in window)) { toast('this browser cannot show notifications'); return; }
+  if ((await Notification.requestPermission()) !== 'granted') { toast('notifications were not allowed'); return; }
+  const due = dueItems().filter(i => i.due && i.due.date <= today());
+  const reg = await navigator.serviceWorker.ready;
+  await reg.showNotification(due.length ? `${due.length} repl${due.length === 1 ? 'y' : 'ies'} due` : 'ghostlight reminders work', { body: due.length ? due.slice(0, 5).map(i => i.x.name).join(', ') : "you'll get a nudge like this when replies are due.", icon: 'img/icon-192.png', tag: 'gl-test' });
+}
+
 // ---------- start ----------
 (async function boot() {
   const had = await store.load();
   if (!had) await store.replaceAll(structuredClone(seed), { silent: true });
-  store.onChange(e => { if (!e.remote) sync.scheduleSync(); render(); });
+  store.onChange(e => { if (!e.remote) sync.scheduleSync(); render(); saveReminders(); });
   window.addEventListener('hashchange', render);
   render();
   sync.start();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  saveReminders();
 })();

@@ -154,6 +154,10 @@ export async function remove(kind, id) {
   listeners.forEach(fn => fn({ kind, id }));
 }
 
+// Small extra records kept beside the main state (e.g. what to remind me about).
+export async function getKv(key) { return tx('kv', 'readonly', s => req(s.get(key))); }
+export async function putKv(key, val) { await tx('kv', 'readwrite', s => s.put(val, key)); }
+
 // ---------- images ----------
 // Pictures are shrunk before saving, so hundreds fit comfortably.
 export async function addImage(file, maxSide = 1600) {
