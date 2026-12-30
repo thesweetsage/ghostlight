@@ -161,3 +161,73 @@ export async function parseMuseSheet(file) {
   if (!muse.name) throw new Error('the profile tab needs a name');
   return muse;
 }
+
+// ---------- partners in bulk ----------
+// One row per partner. Blank cells are fine: only the name is needed.
+const P_COLS = [
+  ['name', 'name', 22], ['tumblr', 'tumblr handle', 22], ['discord', 'discord handle', 22],
+  ['platform', 'where we write now', 18], ['stage', 'stage', 18], ['turn', 'whose turn', 16],
+  ['about', 'about them (one per line)', 50], ['prefs', 'their preferences', 50]
+];
+const P_STAGES = ['getting to know', 'plotting', 'writing', 'on hiatus', 'ended'];
+const P_TURNS = { 'i owe a reply': 'me', 'i owe': 'me', 'waiting on them': 'them', 'waiting': 'them', 'chatting ooc': 'ooc', 'ooc': 'ooc' };
+
+export async function downloadPartnerSheet() {
+  const X = await loadExcel();
+  const wb = new X.Workbook();
+  wb.creator = 'ghostlight';
+  const how = wb.addWorksheet('how to fill');
+  how.getColumn(1).width = 110;
+  wrap(how.getColumn(1));
+  [
+    'ghostlight partners sheet',
+    '',
+    'one row per partner on the "partners" tab. only the name is required; leave anything you don\'t know empty.',
+    'tumblr handle: their blog name (e.g. skeleton-rps). discord handle: their discord username.',
+    'where we write now: tumblr, discord, or anything else.',
+    'stage: getting to know, plotting, writing, on hiatus or ended.',
+    'whose turn: i owe, waiting, ooc, or empty.',
+    'about them: one fact per line (alt+enter in excel), e.g. 31, front-end developer, 3 dogs.',
+    'import it on the partners page with "import partners". anyone already in ghostlight (same name or handle) only gets the details they\'re missing; nothing you wrote is overwritten.'
+  ].forEach((t, i) => { const c = how.getCell(i + 1, 1); c.value = t; if (i === 0) c.font = { bold: true, size: 14 }; });
+  const ws = wb.addWorksheet('partners');
+  header(ws, P_COLS.map(c => c[1]));
+  P_COLS.forEach((c, i) => { ws.getColumn(i + 1).width = c[2]; wrap(ws.getColumn(i + 1)); });
+  for (let r = 2; r <= 200; r++) {
+    ws.getCell(r, 5).dataValidation = { type: 'list', allowBlank: true, formulae: ['"' + P_STAGES.join(',') + '"'] };
+    ws.getCell(r, 6).dataValidation = { type: 'list', allowBlank: true, formulae: ['"i owe,waiting,ooc"'] };
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+  a.download = 'ghostlight partners sheet.xlsx';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+export async function parsePartnerSheet(file) {
+  const X = await loadExcel();
+  const wb = new X.Workbook();
+  await wb.xlsx.load(await file.arrayBuffer());
+  const ws = sheet(wb, 'partners');
+  if (!ws) throw new Error('this file has no "partners" tab');
+  // read columns by their header, so a moved column still works
+  const head = {};
+  ws.getRow(1).eachCell((c, n) => { const l = clean(c.value).toLowerCase(); const col = P_COLS.find(p => p[1] === l || p[0] === l); if (col) head[col[0]] = n; });
+  if (!head.name) throw new Error('the partners tab needs a "name" column');
+  const rows = [];
+  ws.eachRow((row, n) => {
+    if (n === 1) return;
+    const o = {};
+    Object.entries(head).forEach(([k, i]) => { const v = clean(row.getCell(i).value); if (v) o[k] = v; });
+    if (!o.name) return;
+    o.name = o.name.replace(/^@/, '');
+    ['tumblr', 'discord'].forEach(k => { if (o[k]) o[k] = o[k].replace(/^@/, ''); });
+    if (o.stage) o.stage = P_STAGES.find(s => s === o.stage.toLowerCase()) || '';
+    if (o.turn) o.turn = P_TURNS[o.turn.toLowerCase()] ?? '';
+    rows.push(o);
+  });
+  return rows;
+}

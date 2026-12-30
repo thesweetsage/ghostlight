@@ -34,7 +34,7 @@ async function tx(store, mode, fn) {
 const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
 
 export function emptyState() {
-  const s = { version: 2, updatedAt: 0 };
+  const s = { version: 3, updatedAt: 0 };
   KINDS.forEach(k => (s[k] = []));
   return s;
 }
@@ -48,6 +48,19 @@ export function onChange(fn) { listeners.add(fn); return () => listeners.delete(
 // the same pairing join one tale. Ids are derived from the old ones, so every
 // device makes the same tales, and nothing here counts as a new edit.
 export function migrate(s) {
+  return migrate3(migrate2(s));
+}
+// Version 3: partners get a Tumblr and a Discord handle; the old single handle
+// goes into whichever matches where they write.
+function migrate3(s) {
+  if ((s.version || 1) >= 3) return s;
+  const partners = (s.partners || []).map(p => {
+    if (!p.handle || p.tumblr || p.discord) return p;
+    return /discord/i.test(p.platform || '') ? { ...p, discord: p.handle } : { ...p, tumblr: p.handle };
+  });
+  return { ...s, version: 3, partners };
+}
+function migrate2(s) {
   if ((s.version || 1) >= 2) return s;
   const old = s.threads || [];
   const when = t => t.createdAt || t.updatedAt || 0;

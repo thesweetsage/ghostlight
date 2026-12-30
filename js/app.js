@@ -135,8 +135,9 @@ const SCHEMA = {
   ],
   partners: [
     { key: 'name', label: 'name', req: 1 },
-    { key: 'handle', label: 'handle', half: 1 },
-    { key: 'platform', label: 'platform', half: 1, list: ['Discord', 'Tumblr', 'Tumblr IMs', 'Discord & Tumblr'] },
+    { key: 'tumblr', label: 'tumblr handle', half: 1 },
+    { key: 'discord', label: 'discord handle', half: 1 },
+    { key: 'platform', label: 'where we write now', half: 1, list: ['Discord', 'Tumblr', 'Tumblr IMs', 'Discord & Tumblr'] },
     { key: 'stage', label: 'stage', type: 'select', options: PARTNER_STAGES, half: 1 },
     { key: 'turn', label: 'whose turn (ooc)', type: 'select', options: TURN_OPTS, half: 1 },
     { key: 'last', label: 'last reply', type: 'date', half: 1 },
@@ -376,7 +377,7 @@ function partnerRow(p) {
   const n = talesOf(p.id).length;
   return `<a class="item" href="${href('partners', p.id)}">
     <span class="nm">${esc(p.name)}</span>
-    <span class="meta">${esc([p.handle !== p.name ? p.handle : '', p.platform].filter(Boolean).join(' · '))}</span>
+    <span class="meta">${esc([p.tumblr ? 'tumblr: ' + p.tumblr : '', p.discord ? 'discord: ' + p.discord : ''].filter(Boolean).join(' · ') || p.platform || '')}</span>
     <span class="meta">${esc(p.stage || '')}${n ? ` · ${n} tale${n > 1 ? 's' : ''}` : ''}${p.flag ? ' · <span class="chip warn">unsure fit</span>' : ''}</span>
     <span>${turnChip(turnOf(p).turn)}</span></a>`;
 }
@@ -642,7 +643,10 @@ function vPartners(q) {
   if (stage) list = list.filter(p => p.stage === stage);
   if (turn) list = list.filter(p => turnOf(p).turn === turn);
   const tab = (label, key, val) => { const on = (key === 'stage' ? stage : turn) === val && (val || (!stage && !turn)); const qs = val ? `?${key}=${encodeURIComponent(val)}` : ''; return `<a class="tab${on ? ' on' : ''}" href="#/partners${qs}">${esc(label)}</a>`; };
-  return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me.</div>
+  return `<section><div class="head"><div class="grow"><h1 class="t">partners.</h1></div>
+      <button class="add" type="button" data-act="partnersheet">blank partners sheet</button>
+      <label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import partners<input type="file" id="partnerimport" accept=".xlsx" hidden></label>
+      ${newBtn('partners', '+ new partner')}</div><div class="sub">who's writing with me.</div>
     <nav class="tabs" aria-label="Filter partners" style="margin-bottom:14px">${tab('all', 'stage', '')}${PARTNER_STAGES.map(s => tab(s, 'stage', s)).join('')}${tab('i owe', 'turn', 'me')}${tab('waiting', 'turn', 'them')}</nav>
     <div class="list">${list.map(partnerRow).join('') || '<p class="empty">nobody here.</p>'}</div></section>`;
 }
@@ -660,13 +664,17 @@ function aboutThem(p) {
   return sec('about them.', 'who they are, offline.', body + `<button class="add" type="button" data-edit="partners" data-id="${esc(p.id)}" data-only="aboutFacts,about" style="margin-top:12px">${facts.length || p.about ? 'edit about them' : '+ add about them'}</button>`);
 }
 
+// their blog, from a handle like "skeleton-rps", "@skeleton-rps" or a full link
+const tumblrUrl = h => /^https?:\/\//.test(h) ? h : `https://${String(h).replace(/^@/, '').replace(/\.tumblr\.com.*$/, '').trim()}.tumblr.com`;
+
 function vPartner(id) {
   const p = store.get('partners', id);
   if (!p) return notFound();
   const chars = charsOf(id), threads = talesOf(id);
   const plots = store.all('plots').filter(pl => partnersOfPlot(pl).some(x => x.id === id));
   return `<a class="back" href="#/partners">‹ all partners</a>
-    <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc([p.handle, p.platform ? 'on ' + p.platform : ''].filter(Boolean).join(' '))}</div>
+    <section><h1 class="t">${esc(p.name)}.</h1><div class="sub">${esc(p.platform ? 'writing on ' + p.platform + '.' : 'a writing partner.')}</div>
+    ${p.tumblr || p.discord ? `<div class="head" style="margin-bottom:12px">${p.tumblr ? `<span class="chip">tumblr</span> <a class="keep" href="${esc(tumblrUrl(p.tumblr))}" target="_blank" rel="noopener">${esc(p.tumblr)}</a>` : ''}${p.discord ? `<span class="chip" style="margin-left:${p.tumblr ? '14px' : '0'}">discord</span> <span class="keep">${esc(p.discord)}</span> <button class="add" type="button" data-act="copy" data-text="${esc(p.discord)}" style="min-height:32px;padding:3px 10px">copy</button>` : ''}</div>` : ''}
     <div class="head"><span class="chip">stage: ${esc(p.stage || 'not set')}</span>${turnChip(turnOf(p).turn)}${turnOf(p).last ? `<span class="muted">last reply ${esc(ago(turnOf(p).last))}</span>` : ''}${p.flag ? '<span class="chip warn">unsure fit</span>' : ''}<span class="grow"></span>${quick('partners', p)}${editBtn('partners', id)}</div>${openTales(id).length ? `<p class="lbl" style="margin-top:12px">reply pace: ${esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')}</p>` : replyByBar('partners', p, null)}</section>
     <div class="row">
       ${sec('their muses.', 'who they write.', chars.map(c => `<a class="mini" href="${href('characters', c.id)}">${pic(c.portrait, '', c.name)}<div><span class="t">${esc(c.name)}.</span><div>${esc((c.description || '').slice(0, 90))}${(c.description || '').length > 90 ? '…' : ''}</div><div class="muted">${esc(relsOfChar(c.id).map(relName).join(', '))}</div></div></a>`).join('') + `<div class="head">${newBtn('characters', '+ add a muse of theirs', { partnerId: id })}<label class="add" style="display:inline-flex;align-items:center;cursor:pointer">import their character sheet<input type="file" class="sheetimport" data-kind="characters" data-partner="${esc(id)}" accept=".xlsx" hidden></label><button class="add" type="button" data-act="sheettemplate">blank sheet</button></div>`)}
@@ -1095,6 +1103,8 @@ document.addEventListener('click', async e => {
     await store.save(kind, x);
     toast('date cleared');
   }
+  if (act === 'partnersheet') { try { await ms.downloadPartnerSheet(); } catch (err) { toast(err.message); } }
+  if (act === 'copy') { try { await navigator.clipboard.writeText(a.dataset.text); toast('copied'); } catch { toast('could not copy'); } }
   if (act === 'addpost') openPost(id);
   if (act === 'editpost') openPost(id, a.dataset.pid);
   if (act === 'delpost' || act === 'postup' || act === 'postdown') {
@@ -1184,6 +1194,41 @@ document.addEventListener('change', async e => {
   x.replyBy = e.target.value || '';
   await store.save(kind, x);
   toast(x.replyBy ? 'reply by ' + tr.niceDate(x.replyBy) : 'date cleared');
+});
+
+// ---------- partners in bulk ----------
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'partnerimport') return;
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    toast('reading the sheet…');
+    const rows = await ms.parsePartnerSheet(f);
+    const norm = v => String(v || '').trim().toLowerCase().replace(/^@/, '');
+    let added = 0, updated = 0;
+    const newNames = [], updNames = [];
+    for (const r of rows) {
+      const match = store.all('partners').find(p => norm(p.name) === norm(r.name) || (r.tumblr && norm(p.tumblr) === norm(r.tumblr)) || (r.discord && norm(p.discord) === norm(r.discord)));
+      if (match) {
+        // fill in only what's missing; never overwrite
+        const x = structuredClone(match);
+        let changed = false;
+        ['tumblr', 'discord', 'platform', 'stage', 'turn', 'about', 'prefs'].forEach(k => { if (r[k] && !x[k]) { x[k] = r[k]; changed = true; } });
+        if (changed) { if (r.turn && x.turn === r.turn) x.turnAt = Date.now(); await store.save('partners', x); updated++; updNames.push(x.name); }
+      } else {
+        await store.save('partners', { id: store.uid('partner'), createdAt: Date.now(), name: r.name, tumblr: r.tumblr || '', discord: r.discord || '', platform: r.platform || '', stage: r.stage || 'getting to know', turn: r.turn || '', turnAt: r.turn ? Date.now() : 0, last: '', flag: false, about: r.about || '', prefs: r.prefs || '', notes: '' });
+        added++; newNames.push(r.name);
+      }
+    }
+    const dlg = $('#ed');
+    dlg.innerHTML = `<div class="ed"><h2 class="t">partners imported.</h2>
+      <p>${added} added${added ? ': ' + esc(newNames.join(', ')) : ''}.</p>
+      <p>${updated} already here got missing details filled in${updated ? ': ' + esc(updNames.join(', ')) : ''}.</p>
+      ${rows.length - added - updated ? `<p class="muted">${rows.length - added - updated} already here had nothing new.</p>` : ''}
+      <div class="foot"><div></div><div><button type="button" class="btn solid" data-act="cancel">done</button></div></div></div>`;
+    dlg.showModal();
+  } catch (err) { toast('could not read it: ' + err.message); }
 });
 
 document.addEventListener('change', e => {
