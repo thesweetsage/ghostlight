@@ -916,9 +916,11 @@ function vChapter(id) {
   const prev = list[i - 1], next = list[i + 1];
   return `<a class="back" href="${t ? href('tales', t.id) : '#/tales'}">‹ ${esc(t ? t.name : 'all tales')}</a>
     <section>${t ? `<span class="chip">thread ${ROMAN(i + 1)}. of ${esc(t.name)}</span>` : ''}
-    <div class="head" style="margin-top:10px"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${t ? `<a class="btn solid" href="#/desk/${encodeURIComponent(t.id)}/${encodeURIComponent(id)}">✎ writing desk</a>` : ''}${editBtn('threads', id, 'edit thread')}</div>
-    <div class="sub">${t ? esc(t.name) + '.' : 'a thread.'}</div>
+    <div class="head" style="margin-top:10px"><div class="grow"><h1 class="t">${esc(c.name)}.</h1></div>${t ? `<a class="btn solid" href="#/desk/${encodeURIComponent(t.id)}/${encodeURIComponent(id)}">✎ writing desk</a>` : ''}${editBtn('threads', id, 'edit thread')}${c.closed ? `<button class="btn" type="button" data-act="reopenthread" data-id="${esc(id)}">reopen thread</button>` : `<button class="btn" type="button" data-act="closethread" data-id="${esc(id)}">close thread</button>`}</div>
+    <div class="sub">${t ? esc(t.name) + '.' : 'a thread.'}${c.closed ? ' closed ' + esc(tr.niceDate(new Date(c.closed).toISOString().slice(0, 10))) + '.' : ''}</div>
     ${c.description ? `<div class="just" style="max-width:760px">${paras(c.description)}</div>` : ''}
+    ${pendingJobs().some(j => j.kind === 'summary' && j.threadId === id) ? `<div class="waiting"><span class="lbl">✦ waiting for claude</span><p>claude is writing what happens in this thread. in a claude chat, say <q>${ASK}</q>.</p><div class="head"><button class="add" type="button" data-act="copy" data-text="${ASK}">copy that</button><a class="add" href="https://claude.ai/new" target="_blank" rel="noopener">open claude ›</a><span class="grow"></span><button class="add" type="button" data-act="summarycancel" data-id="${esc(id)}">cancel</button></div></div>` : ''}
+    ${c.descSuggestion ? `<div class="waiting"><span class="lbl">✦ claude's description</span><div class="just">${paras(c.descSuggestion)}</div><div class="head"><button class="btn solid" type="button" data-act="summaryuse" data-id="${esc(id)}">use this instead</button><button class="btn" type="button" data-act="summaryskip" data-id="${esc(id)}">keep mine</button></div></div>` : ''}
     ${c.link ? `<p><a class="keep" href="${esc(safeUrl(c.link))}" target="_blank" rel="noopener">open the thread ›</a></p>` : ''}
     <div class="head" style="justify-content:space-between">${prev ? `<a class="back" href="${href('threads', prev.id)}">‹ ${ROMAN(i)}. ${esc(prev.name)}</a>` : '<span class="muted">first thread</span>'}${next ? `<a class="back" href="${href('threads', next.id)}">${ROMAN(i + 2)}. ${esc(next.name)} ›</a>` : `<button class="add" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: c.taleId }))}'>+ next thread</button>`}</div></section>
     ${sec('the posts.', 'word for word.', postsHtml(c))}`;
@@ -1188,6 +1190,7 @@ document.addEventListener('click', async e => {
   const id = a.dataset.id;
 
   if (act === 'discord') { discordParts(a.dataset.text || ''); return; }
+  if (['closethread', 'reopenthread', 'summaryuse', 'summaryskip', 'summarycancel'].includes(act)) { await threadAction(act, a.dataset.id); return; }
   if (act.startsWith('cc')) { e.preventDefault(); await ccAction(act, a); return; }
   if (act === 'discordpart') { try { await navigator.clipboard.writeText(discordState.parts[Number(a.dataset.i)]); a.textContent = 'copied ✓'; a.closest('.dpart').classList.add('sent'); } catch { toast("couldn't copy"); } return; }
   if (act === 'cancel') { $('#ed').close(); editing = null; editingPost = null; }
@@ -1639,6 +1642,15 @@ async function takeResult(j, res) {
       if (fresh.length) toast(`${fresh.length} canon suggestion${fresh.length === 1 ? '' : 's'} for ${t.name}`);
     }
   }
+  if (j.kind === 'summary') {
+    const c = store.get('threads', j.threadId), text = String(res.description || '').trim();
+    if (c && text) {
+      const x = structuredClone(c);
+      if (String(x.description || '').trim()) x.descSuggestion = text; else x.description = text;
+      await store.save('threads', x);
+      toast(`claude wrote what happens in "${c.name}"`);
+    }
+  }
   if (j.kind === 'charq') {
     const qs = (res.questions || []).map(String).filter(Boolean);
     deskPatch(j.ccId, { job: null, questions: qs, answers: qs.map(() => ''), qNote: String(res.note || ''), step: 'questions' });
@@ -1984,6 +1996,34 @@ document.addEventListener('change', e => {
   try { localStorage.setItem('gl.discordLimit', e.target.value); } catch {}
   discordParts(discordState.text, discordState.saved);
 });
+// ---------- closing a thread: claude writes what happened in it ----------
+async function threadAction(act, id) {
+  const c = store.get('threads', id); if (!c) return;
+  const x = structuredClone(c);
+  if (act === 'reopenthread') { delete x.closed; await store.save('threads', x); toast('thread reopened'); return; }
+  if (act === 'summaryuse') { x.description = x.descSuggestion; delete x.descSuggestion; await store.save('threads', x); toast('description updated'); return; }
+  if (act === 'summaryskip') { delete x.descSuggestion; await store.save('threads', x); return; }
+  if (act === 'summarycancel') { const j = pendingJobs().find(j => j.kind === 'summary' && j.threadId === id); if (j) await cancelJob(j.id); render(); return; }
+  if (act === 'closethread') {
+    if (!confirm(`close "${c.name}"? claude will read the whole thread and write what happens in it.`)) return;
+    x.closed = Date.now(); await store.save('threads', x);
+    const t = store.get('tales', c.taleId);
+    if (!connector()) { toast('thread closed. connect claude in settings to get the description written'); return; }
+    if (!(c.posts || []).length) { toast('thread closed. it has no posts for claude to read'); return; }
+    const r = t && store.get('relationships', t.relationshipId);
+    const p = t && store.get('partners', t.partnerId);
+    const who = q => q.who === 'me' ? (store.get('muses', r?.museId)?.name || 'diana') : (store.get('characters', r?.characterId)?.name || p?.name || 'partner');
+    const examples = store.all('threads').filter(o => o.id !== id && o.description).slice(-4).map(o => o.description);
+    const job = { id: store.uid('job'), kind: 'summary',
+      read_first: "Diana closed this thread. Read every post, then write what happens in it for the thread's description: a short paragraph (2-5 sentences), past tense, third person, naming the characters, covering the key events and where things stand at the end. Plain and factual, no flourishes, no opinions, nothing that isn't in the posts. Match the style of her own descriptions in style_examples if there are any.",
+      tale: t ? t.name : '', partner: p?.name || '', characters: [who({ who: 'me' }), who({ who: 'them' })],
+      thread: c.name, earlier_threads: t ? chaptersOf(t.id).filter(o => o.id !== id && o.description).map(o => ({ name: o.name, description: o.description })) : [],
+      style_examples: examples, full_thread: (c.posts || []).map(q => ({ who: who(q), text: String(q.text || '').slice(0, 60000) })) };
+    if (await queueJob(job, { threadId: id })) toast('thread closed. claude is writing the description');
+    render();
+  }
+}
+
 // ---------- character creation with claude ----------
 // Claude asks questions, fills the short facts and outlines the long parts;
 // Diana writes personality and biography herself.

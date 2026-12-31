@@ -21,12 +21,13 @@ const RULES = `You are helping Diana with her roleplay replies in Ghostlight. Di
 - canon: list only facts that the given post clearly establishes (people, places, objects, events, other). Short, one fact each, no guesses, nothing already in the canon list.
 - voice: fill a voice card for her muse from the profile given: how they talk, words or habits, what they never say, tells when lying or upset, what they call the people around them. Short lines.
 - charq (character creation, questions): read the partner notes, plot, face claim and her idea. Ask 4-8 specific questions that the idea leaves open and that change who this character is (history, wants, what they hide, how they meet the partner's character, what fits the plot). One question each, no lists of options inside, no questions she already answered.
-- chars (character creation, the sheet): fill only the short facts; Diana writes the long parts herself. (1) "names": 4-6 options. Research first (search the web if you can) for names real people of this age, birth year, country and background actually have, e.g. the popular names in that country in their birth year, with a fitting surname. Plain, real names (Mary, Claire, Daniel, Ethan), never the names AI overuses (Elara, Ilara, Lyra, Aria, Seraphina, Kael, Thorne, Nyx, Vesper, Elias Vance, Rowan Ashford). Give one line on why each fits. If she already chose a name, keep it. (2) "basics": title and subtitle for her page (short, lowercase, like "the ghost hunter"), a one or two sentence summary, "stats" (age, date of birth, height, from, lives in, job, face claim, and anything else short that fits), "appearance" (a few lines), and short lists (likes, dislikes, fears, habits, strengths, flaws, goals, secrets), one item per line. (3) "outlines": for personality and biography, an outline for Diana to write from, never the finished text: numbered beats in simple markdown with **bold** labels, past tense, third person, full sentences with real detail drawn from her answers, the plot and the partner notes. If the job has "feedback", redo only the parts she commented on, keep everything she ticked exactly as it was.`;
+- chars (character creation, the sheet): fill only the short facts; Diana writes the long parts herself. (1) "names": 4-6 options. Research first (search the web if you can) for names real people of this age, birth year, country and background actually have, e.g. the popular names in that country in their birth year, with a fitting surname. Plain, real names (Mary, Claire, Daniel, Ethan), never the names AI overuses (Elara, Ilara, Lyra, Aria, Seraphina, Kael, Thorne, Nyx, Vesper, Elias Vance, Rowan Ashford). Give one line on why each fits. If she already chose a name, keep it. (2) "basics": title and subtitle for her page (short, lowercase, like "the ghost hunter"), a one or two sentence summary, "stats" (age, date of birth, height, from, lives in, job, face claim, and anything else short that fits), "appearance" (a few lines), and short lists (likes, dislikes, fears, habits, strengths, flaws, goals, secrets), one item per line. (3) "outlines": for personality and biography, an outline for Diana to write from, never the finished text: numbered beats in simple markdown with **bold** labels, past tense, third person, full sentences with real detail drawn from her answers, the plot and the partner notes. If the job has "feedback", redo only the parts she commented on, keep everything she ticked exactly as it was.
+- summary: Diana closed a thread. Follow the job's read_first: a short factual paragraph of what happens in it, past tense, third person, nothing that isn't in the posts.`;
 
 const TOOLS = [
   {
     name: 'get_desk',
-    description: 'Get the jobs waiting on the Ghostlight writing desk (reply outlines, draft checks, canon suggestions, voice cards, character creation), with everything needed for each. Call this when Diana mentions Ghostlight, her desk, an outline, a check, canon or a voice card.',
+    description: 'Get the jobs waiting on the Ghostlight writing desk (reply outlines, draft checks, canon suggestions, voice cards, character creation, thread descriptions), with everything needed for each. Call this when Diana mentions Ghostlight, her desk, an outline, a check, canon or a voice card.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -81,6 +82,12 @@ const TOOLS = [
     }
   }
   ,{
+    name: 'send_thread_summary',
+    description: "Send the description of what happens in a closed thread, for a 'summary' job.",
+    inputSchema: { type: 'object', required: ['job_id', 'description'], additionalProperties: false,
+      properties: { job_id: { type: 'string' }, description: { type: 'string', description: 'a short paragraph, past tense, third person' } } }
+  },
+  {
     name: 'send_character_questions',
     description: "Send your questions for a 'charq' (character creation) job.",
     inputSchema: { type: 'object', required: ['job_id', 'questions'], additionalProperties: false,
@@ -104,8 +111,8 @@ const TOOLS = [
       } }
   }
 ];
-const KINDS = ['outline', 'check', 'canon', 'voice', 'charq', 'chars'];
-const RESULT_KIND = { send_outline: 'outline', send_fixes: 'check', suggest_canon: 'canon', send_voice_card: 'voice', send_character_questions: 'charq', send_character_sheet: 'chars' };
+const KINDS = ['outline', 'check', 'canon', 'voice', 'charq', 'chars', 'summary'];
+const RESULT_KIND = { send_outline: 'outline', send_fixes: 'check', suggest_canon: 'canon', send_voice_card: 'voice', send_character_questions: 'charq', send_character_sheet: 'chars', send_thread_summary: 'summary' };
 
 async function kvGet(env, k) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, t INTEGER)').run();
