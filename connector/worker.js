@@ -19,12 +19,14 @@ const RULES = `You are helping Diana with her roleplay replies in Ghostlight. Di
 - outline: read read_first, the whole thread (full_thread), both character sheets, the pairing and the canon first. Follow her plan and his latest reply moment by moment. Send an optional one-line "intro", then numbered beats in order. Each beat has a short "title" (e.g. "Henry's message", "Whitby", "Time skip: Wednesday") and a "body" in simple markdown: short paragraphs, "- " bullets (indent two spaces to nest), "1. " numbers, **bold** labels. Make the body rich and usable, not a list of bare fragments: group it under **bold labels** (setting, her reactions in the order he wrote things, the bad ones / the good ones, before sending / after sending...), give real description and sensory detail, tie reactions to her sheet, her history and callbacks to earlier posts in the thread, and offer loose quoted fragments and optional lines to pick from or reword ("or" between alternatives). Say where to slow down for the emotional beat, and end the last beat on an opening for the partner, stopping before anything that is theirs to write. Then "checks": 0-4 things to keep straight (what her character does and doesn't know, canon or rules set earlier, days and times, gaps). Write every note in past tense, third person, the way her posts are written ("She noticed he drove without a GPS"), in full sentences with real detail. Dialogue options are complete lines in quotes she could actually say, never short tag phrases. It is a shape, not a strict template. Match the length she asked for. Never write the finished reply, and never decide anything for the partner's character.
 - check: read read_first, the whole thread, both character sheets and the canon first. Two parts. (1) "fixes": typos, grammar, tense slips, name or pronoun slips, comma splices, words repeated close together. Return the smallest possible find/replace pairs; "find" must be copied exactly from her draft and be long enough to be unique; "why" says what was wrong in plain words. Do not restyle her voice or rewrite sentences that are fine. (2) "notes": sections in simple markdown, as useful: "Continuity" (contradictions or things that work, against the thread, canon and sheets), "Places that could use more" (where a small physical beat, a reaction or a line of scenery would land it, with a concrete example), and anything else that helps, like closing dialogue options or real places with accurate details when the scene needs them. If the job has "ask", answer it first in its own section titled "Your question": for a passage she isn't sure about, say what isn't working and give 2-3 reworded versions or directions to pick from, keeping her voice; never apply them as fixes. If the job has "feedback", Diana read your last check (previous_fixes; the ones she unticked have off: true): redo the check of the same draft following her feedback exactly.
 - canon: list only facts that the given post clearly establishes (people, places, objects, events, other). Short, one fact each, no guesses, nothing already in the canon list.
-- voice: fill a voice card for her muse from the profile given: how they talk, words or habits, what they never say, tells when lying or upset, what they call the people around them. Short lines.`;
+- voice: fill a voice card for her muse from the profile given: how they talk, words or habits, what they never say, tells when lying or upset, what they call the people around them. Short lines.
+- charq (character creation, questions): read the partner notes, plot, face claim and her idea. Ask 4-8 specific questions that the idea leaves open and that change who this character is (history, wants, what they hide, how they meet the partner's character, what fits the plot). One question each, no lists of options inside, no questions she already answered.
+- chars (character creation, the sheet): fill only the short facts; Diana writes the long parts herself. (1) "names": 4-6 options. Research first (search the web if you can) for names real people of this age, birth year, country and background actually have, e.g. the popular names in that country in their birth year, with a fitting surname. Plain, real names (Mary, Claire, Daniel, Ethan), never the names AI overuses (Elara, Ilara, Lyra, Aria, Seraphina, Kael, Thorne, Nyx, Vesper, Elias Vance, Rowan Ashford). Give one line on why each fits. If she already chose a name, keep it. (2) "basics": title and subtitle for her page (short, lowercase, like "the ghost hunter"), a one or two sentence summary, "stats" (age, date of birth, height, from, lives in, job, face claim, and anything else short that fits), "appearance" (a few lines), and short lists (likes, dislikes, fears, habits, strengths, flaws, goals, secrets), one item per line. (3) "outlines": for personality and biography, an outline for Diana to write from, never the finished text: numbered beats in simple markdown with **bold** labels, past tense, third person, full sentences with real detail drawn from her answers, the plot and the partner notes. If the job has "feedback", redo only the parts she commented on, keep everything she ticked exactly as it was.`;
 
 const TOOLS = [
   {
     name: 'get_desk',
-    description: 'Get the jobs waiting on the Ghostlight writing desk (reply outlines, draft checks, canon suggestions, voice cards), with everything needed for each. Call this when Diana mentions Ghostlight, her desk, an outline, a check, canon or a voice card.',
+    description: 'Get the jobs waiting on the Ghostlight writing desk (reply outlines, draft checks, canon suggestions, voice cards, character creation), with everything needed for each. Call this when Diana mentions Ghostlight, her desk, an outline, a check, canon or a voice card.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false }
   },
   {
@@ -78,9 +80,32 @@ const TOOLS = [
       }
     }
   }
+  ,{
+    name: 'send_character_questions',
+    description: "Send your questions for a 'charq' (character creation) job.",
+    inputSchema: { type: 'object', required: ['job_id', 'questions'], additionalProperties: false,
+      properties: { job_id: { type: 'string' }, questions: { type: 'array', minItems: 1, items: { type: 'string' } }, note: { type: 'string' } } }
+  },
+  {
+    name: 'send_character_sheet',
+    description: "Send names, the short facts and outlines for a 'chars' (character creation) job. Never write the personality or biography yourself; outline them.",
+    inputSchema: { type: 'object', required: ['job_id'], additionalProperties: false,
+      properties: {
+        job_id: { type: 'string' },
+        names: { type: 'array', items: { type: 'object', required: ['name'], additionalProperties: false, properties: { name: { type: 'string' }, why: { type: 'string' } } } },
+        basics: { type: 'object', additionalProperties: false, properties: {
+          title: { type: 'string' }, subtitle: { type: 'string' }, summary: { type: 'string' },
+          stats: { type: 'array', items: { type: 'object', required: ['k', 'v'], additionalProperties: false, properties: { k: { type: 'string' }, v: { type: 'string' } } } },
+          appearance: { type: 'string' },
+          likes: { type: 'string' }, dislikes: { type: 'string' }, fears: { type: 'string' }, habits: { type: 'string' },
+          strengths: { type: 'string' }, flaws: { type: 'string' }, goals: { type: 'string' }, secrets: { type: 'string' } } },
+        outlines: { type: 'object', additionalProperties: false, properties: { personality: { type: 'string', description: 'markdown outline' }, biography: { type: 'string', description: 'markdown outline' } } },
+        note: { type: 'string' }
+      } }
+  }
 ];
-const KINDS = ['outline', 'check', 'canon', 'voice'];
-const RESULT_KIND = { send_outline: 'outline', send_fixes: 'check', suggest_canon: 'canon', send_voice_card: 'voice' };
+const KINDS = ['outline', 'check', 'canon', 'voice', 'charq', 'chars'];
+const RESULT_KIND = { send_outline: 'outline', send_fixes: 'check', suggest_canon: 'canon', send_voice_card: 'voice', send_character_questions: 'charq', send_character_sheet: 'chars' };
 
 async function kvGet(env, k) {
   await env.DB.prepare('CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, t INTEGER)').run();

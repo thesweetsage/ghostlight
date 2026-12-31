@@ -471,3 +471,21 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .av.todo { border-radius: 8px; border-style: dashed; cursor: pointer; font: inherit; font-size: 10.5px; }
 @media (max-width: 640px) { .av.todo { font-size: 8px; } }
 .mic.busy { opacity: .6; animation: pulse 1s infinite; } @keyframes pulse { 50% { opacity: .3; } } .draft-dict { align-items: flex-start; } .draft-dict .desk-ed { flex: 1; }
+/* ---------- character desk ---------- */
+.cc-use { display: flex; gap: 10px; align-items: flex-start; margin: 10px 0; cursor: pointer; }
+.cc-use input { margin-top: 4px; accent-color: #e0504a; }
+.cc-txt { display: block; white-space: pre-line; text-transform: none; color: var(--ink); }
+.cc-fc { display: flex; gap: 14px; align-items: flex-start; margin-top: 6px; }
+.cc-fc input { width: 100%; box-sizing: border-box; }
+.cc-fcimg { width: 96px; height: 120px; object-fit: cover; border: 5px double var(--red); display: grid; place-items: center; color: #777; font-size: 12px; flex: 0 0 auto; }
+.cc-q { margin: 14px 0; } .cc-qt { color: #fff; margin-bottom: 6px; text-transform: none; }
+.cc-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 10px; }
+.cc-card { border: 3px double var(--red); padding: 12px 14px; background: #141212; }
+.cc-card.ok { border-color: #5a7a4a; }
+.cc-card textarea, .cc-card input, .desk-grid input.desk-live { width: 100%; box-sizing: border-box; background: #151313; color: var(--ink); border: 1px solid var(--red); padding: 8px 10px; font: inherit; font-size: 14px; text-transform: none; }
+.cc-tick { background: none; border: 1px solid var(--red); color: var(--ink); font: inherit; font-size: 12px; padding: 3px 10px; cursor: pointer; text-transform: uppercase; }
+.cc-tick.on { background: #3d5a32; border-color: #5a7a4a; color: #fff; }
+.cc-com { margin-top: 6px; } .cc-com summary { cursor: pointer; color: #e0504a; list-style: none; } .cc-com summary::-webkit-details-marker { display: none; }
+.cc-names { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.cc-why { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; text-transform: none; } .cc-why li { border: 0; padding: 1px 0; }
+@media (max-width: 900px) { .cc-grid { grid-template-columns: 1fr; } }

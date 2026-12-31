@@ -759,7 +759,7 @@ function vPartner(id) {
   return `<a class="back" href="${isEnded(p) ? '#/archive' : '#/partners'}">‹ ${isEnded(p) ? 'archive' : 'all partners'}</a>
     ${plate([p.platform ? 'writing on ' + esc(p.platform) : 'a writing partner', p.tz ? 'their time ' + theirTime(p, true) : '', p.flag ? '<span class="chip warn">unsure fit</span>' : ''].filter(Boolean).join(' · '), esc(p.name) + '.', 'vine-heart',
       pbox('handles', handles) + pbox('stage', esc(p.stage || 'not set')) + pbox('pace', esc(p.pace != null && p.pace !== '' ? PACE_LABEL(p.pace) : 'not set')) + turnBox({ ...p, turn: pt.turn, last: pt.last }, null, owe ? `${owe} tale${owe === 1 ? '' : 's'} waiting on me` : ''))}
-    <div class="plate-acts">${quick('partners', p)}${editBtn('partners', id)}</div>
+    <div class="plate-acts">${quick('partners', p)}${editBtn('partners', id)}<a class="btn" href="#/create/${esc(id)}">✦ create a character</a></div>
     ${openTales(id).length ? '' : replyByBar('partners', p, null)}
     ${sec('where we are.', 'tap a stage to move them along.', `<ol class="steps" aria-label="Partner stage">${PARTNER_STAGES.map((st, k) => `<li class="${k === at ? 'now' : k < at ? 'done' : ''}"${k === at ? ' aria-current="step"' : ''}><button type="button" data-act="setstage" data-id="${esc(id)}" data-stage="${esc(st)}">${esc(st)}</button></li>`).join('')}</ol>${at === PARTNER_STAGES.length - 1 ? '<p class="muted" style="margin-top:10px">ended partners live in the archive.</p>' : ''}`)}
     <div class="row">
@@ -1074,10 +1074,10 @@ let lastKey = '';
 let deferred = false;
 function render() {
   const { page, id, anchor, q } = parse();
-  if (page === 'desk' && document.activeElement?.classList?.contains('desk-live')) { deferred = true; return; }
+  if ((page === 'desk' || page === 'create') && document.activeElement?.classList?.contains('desk-live')) { deferred = true; return; }
   deferred = false;
-  document.body.classList.toggle('desk-mode', page === 'desk');
-  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, desk: () => { if (anchor) { deskPatch(id, { threadId: anchor }); location.replace('#/desk/' + encodeURIComponent(id)); } return vDesk(id); }, settings: vSettings };
+  document.body.classList.toggle('desk-mode', page === 'desk' || page === 'create');
+  const views = { '': vDashboard, muses: vMuses, muse: () => vMuse(id), partners: () => vPartners(q), partner: () => vPartner(id), character: () => vCharacter(id), relationship: () => vRelationship(id), plots: () => vPlots(q), plot: () => vPlot(id), tales: () => vTales(q), tale: () => vTale(id), thread: () => vChapter(id), read: () => vRead(id, q), readtale: () => vReadTale(id, q), sheet: () => vSheet(id, anchor, q), archive: vArchive, create: () => vCreate(id), desk: () => { if (anchor) { deskPatch(id, { threadId: anchor }); location.replace('#/desk/' + encodeURIComponent(id)); } return vDesk(id); }, settings: vSettings };
   const main = $('#main');
   const key = page + '/' + (id || '') + '?' + q;
   const keepScroll = key === lastKey;
@@ -1188,6 +1188,7 @@ document.addEventListener('click', async e => {
   const id = a.dataset.id;
 
   if (act === 'discord') { discordParts(a.dataset.text || ''); return; }
+  if (act.startsWith('cc')) { e.preventDefault(); await ccAction(act, a); return; }
   if (act === 'discordpart') { try { await navigator.clipboard.writeText(discordState.parts[Number(a.dataset.i)]); a.textContent = 'copied ✓'; a.closest('.dpart').classList.add('sent'); } catch { toast("couldn't copy"); } return; }
   if (act === 'cancel') { $('#ed').close(); editing = null; editingPost = null; }
   if (act === 'addrow') { const f = editing.fields.find(x => x.key === a.dataset.key); a.previousElementSibling.insertAdjacentHTML('beforeend', rowHtml(f)); a.previousElementSibling.lastElementChild.querySelector('input,textarea,select')?.focus(); }
@@ -1482,6 +1483,7 @@ sync.onStatus((s, t) => {
 // the desk lives in this browser and, a moment after you stop typing, in your
 // ghostlight data too (so it syncs with drive); whichever is newer wins
 const DESK_TEXT = ['plan', 'draft', 'ask', 'feedback', 'length', 'threadId'];
+const deskKeys = (id, d) => id.startsWith('cc-') ? Object.keys(d).filter(k => k !== 'job' && k !== 'at') : DESK_TEXT;
 const deskLocal = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
 const deskGet = id => { const l = deskLocal(id), r = store.state.desks?.[id]; return r && (r.at || 0) > (l.at || 0) ? { ...l, ...r } : l; };
 const deskTimers = {};
@@ -1489,9 +1491,9 @@ const deskSet = (id, d) => {
   d = { ...d, at: Date.now() };
   ls.set('gl.desk.' + id, JSON.stringify(d));
   clearTimeout(deskTimers[id]);
-  deskTimers[id] = setTimeout(() => store.setDesk(id, Object.fromEntries(DESK_TEXT.filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at]]))), 1500);
+  deskTimers[id] = setTimeout(() => store.setDesk(id, Object.fromEntries(deskKeys(id, d).filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at]]))), 1500);
 };
-window.addEventListener('pagehide', () => Object.keys(deskTimers).forEach(id => { clearTimeout(deskTimers[id]); const d = deskLocal(id); store.setDesk(id, Object.fromEntries(DESK_TEXT.filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at || Date.now()]]))); delete deskTimers[id]; }));
+window.addEventListener('pagehide', () => Object.keys(deskTimers).forEach(id => { clearTimeout(deskTimers[id]); const d = deskLocal(id); store.setDesk(id, Object.fromEntries(deskKeys(id, d).filter(k => d[k] != null).map(k => [k, d[k]]).concat([['at', d.at || Date.now()]]))); delete deskTimers[id]; }));
 const deskPatch = (id, patch) => { const d = { ...deskGet(id), ...patch }; deskSet(id, d); return d; };
 const connector = () => { try { const c = JSON.parse(ls.get('gl.connector')); return c && c.url && c.key ? c : null; } catch { return null; } };
 const apiBase = c => c.url.replace(/\/+$/, '') + '/api/' + encodeURIComponent(c.key);
@@ -1637,11 +1639,26 @@ async function takeResult(j, res) {
       if (fresh.length) toast(`${fresh.length} canon suggestion${fresh.length === 1 ? '' : 's'} for ${t.name}`);
     }
   }
+  if (j.kind === 'charq') {
+    const qs = (res.questions || []).map(String).filter(Boolean);
+    deskPatch(j.ccId, { job: null, questions: qs, answers: qs.map(() => ''), qNote: String(res.note || ''), step: 'questions' });
+    toast('claude sent ' + qs.length + ' questions');
+  }
+  if (j.kind === 'chars') {
+    const d = deskGet(j.ccId), ticks = d.ticks || {}, old = d.basics || {};
+    const basics = { ...(res.basics || {}) };
+    Object.keys(ticks).forEach(k => { if (ticks[k] && k in old) basics[k] = old[k]; });
+    if (Array.isArray(basics.stats)) basics.stats = basics.stats.map(r => `${r.k}: ${r.v}`).join('\n');
+    const outlines = { ...(d.outlines || {}), ...(res.outlines || {}) };
+    ['personality', 'biography'].forEach(k => { if (ticks['outline-' + k] && d.outlines?.[k]) outlines[k] = d.outlines[k]; });
+    deskPatch(j.ccId, { job: null, names: ticks.name ? d.names : (res.names || d.names || []), basics: { ...old, ...basics }, outlines, sheetNote: String(res.note || ''), comments: {}, feedback: '', step: d.step === 'write' ? 'write' : 'basics' });
+    toast('claude sent the sheet');
+  }
   if (j.kind === 'voice') {
     const m = store.get('muses', j.museId);
     if (m) { await store.save('muses', { ...structuredClone(m), voice: { ...(m.voice || {}), ...(res.card || {}) } }); toast('voice card drafted'); }
   }
-  if (parse().page === 'desk') render();
+  if (parse().page === 'desk' || parse().page === 'create') render();
 }
 
 // match each fix to its spot in the draft, in reading order, without overlaps
@@ -1774,6 +1791,16 @@ function vDesk(id) {
 document.addEventListener('focusout', () => setTimeout(() => { if (deferred && !document.activeElement?.classList?.contains('desk-live')) render(); }, 0));
 // typing on the desk saves to this browser straight away
 document.addEventListener('input', e => {
+  const cc = e.target.closest?.('[data-cc]');
+  if (cc) {
+    const d = deskGet(cc.dataset.id), [k, sub] = cc.dataset.cc.split('.');
+    if (sub === undefined) deskPatch(cc.dataset.id, { [k]: cc.value });
+    else if (k === 'answers') { const a = [...(d.answers || [])]; a[Number(sub)] = cc.value; deskPatch(cc.dataset.id, { answers: a }); }
+    else deskPatch(cc.dataset.id, { [k]: { ...(d[k] || {}), [sub]: cc.value } });
+    if (k === 'personality' || k === 'bio') { const wc = $('#ccwc'); if (wc) wc.textContent = words(cc.value) + ' words'; }
+    if (k === 'comments') { const any = Object.values({ ...(d.comments || {}), [sub]: cc.value }).some(v => String(v).trim()); document.querySelectorAll('[data-act=ccredo]').forEach(b => { b.disabled = !any || !!d.job; }); }
+    return;
+  }
   const el = e.target.closest?.('[data-desk]');
   if (el) {
     const d = deskPatch(el.dataset.id, { [el.dataset.desk]: el.value });
@@ -1782,6 +1809,8 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', async e => {
   const el = e.target;
+  if (el.dataset?.ccuse) { const d = deskGet(el.dataset.id); deskPatch(el.dataset.id, { use: { ...(d.use || { notes: true, prefs: true }), [el.dataset.ccuse]: el.checked } }); return; }
+  if (el.matches?.('[data-ccphoto]') && el.files?.[0]) { const img = await store.addImage(el.files[0], 1200); deskPatch(el.dataset.id, { fcImg: img }); render(); return; }
   if (el.dataset?.desk === 'length') deskPatch(el.dataset.id, { length: el.value.replace(/ \(.*\)$/, '') });
   if (el.dataset?.voice) {
     const m = store.get('muses', el.dataset.muse);
@@ -1955,6 +1984,146 @@ document.addEventListener('change', e => {
   try { localStorage.setItem('gl.discordLimit', e.target.value); } catch {}
   discordParts(discordState.text, discordState.saved);
 });
+// ---------- character creation with claude ----------
+// Claude asks questions, fills the short facts and outlines the long parts;
+// Diana writes personality and biography herself.
+const CC_BASICS = [['title', 'page title'], ['subtitle', 'subtitle bar'], ['summary', 'short summary'], ['stats', 'stats (one per line, label: value)'], ['appearance', 'appearance'],
+  ...PAIRS.flat().map(k => [k, k + ' (one per line)'])];
+const CC_READ_FIRST = "Character creation for Diana's roleplay. Work only from this job. Names: research first, then offer plain names real people of this age, era and country have; never the names AI overuses. Fill only the short facts. Personality and biography are Diana's to write: send outlines for them, never finished text.";
+function ccBundle(pid, d, kind) {
+  const p = store.get('partners', pid) || {}, use = d.use || { notes: true, prefs: true };
+  const plot = d.plotId && d.plotId !== 'new' ? store.get('plots', d.plotId) : null;
+  return {
+    id: store.uid('job'), kind, read_first: CC_READ_FIRST,
+    partner: { name: p.name || '', things_weve_discussed: use.notes ? p.notes || '' : '', their_preferences: use.prefs ? p.prefs || '' : '', about_them: use.about ? [p.about, (p.aboutFacts || []).map(f => f.k + ': ' + f.v).join('\n')].filter(Boolean).join('\n') : '' },
+    plot: plot ? { name: plot.name, tags: plot.tags || [], idea: plot.text || '' } : d.plotNew ? { new_idea: d.plotNew } : null,
+    face_claim: d.fcName || '', has_face_claim_photo: !!d.fcImg,
+    her_idea: d.idea || '',
+    questions_and_answers: (d.questions || []).map((q, i) => ({ q, a: (d.answers || [])[i] || '' })).filter(x => x.a),
+    chosen_name: d.name || '',
+    her_other_muses: store.all('muses').map(m => m.name),
+    fields_to_fill: 'names, title, subtitle, summary, stats, appearance, likes, dislikes, fears, habits, strengths, flaws, goals, secrets; outlines for personality and biography'
+  };
+}
+function vCreate(pid) {
+  const p = store.get('partners', pid);
+  if (!p) return notFound();
+  const id = 'cc-' + pid, d = { ...deskGet(id) }, step = d.step || 'idea', use = d.use || { notes: true, prefs: true };
+  const live = (key, val, ph = '', rows = 3, cls = '') => `<div class="dict"><textarea class="desk-live${cls}" data-cc="${key}" data-id="${esc(id)}" rows="${rows}" placeholder="${esc(ph)}">${esc(val || '')}</textarea><button class="mic" type="button" data-act="dictate" data-target="[data-cc='${key}']" aria-pressed="false" aria-label="Dictate">🎙</button></div>`;
+  const stepBtn = (st, n, label) => `<button class="tab${step === st ? ' on' : ''}" type="button" data-act="ccstep" data-id="${esc(id)}" data-step="${st}">${n}. ${label}</button>`;
+  const top = `<div class="desk-top"><h1 class="t">character desk.</h1><span class="muted">a new muse for ${esc(p.name)}</span><span class="grow"></span>${stepBtn('idea', 1, 'the idea')}${(d.questions || []).length ? stepBtn('questions', 2, 'questions') : ''}${d.basics ? stepBtn('basics', 3, 'the basics') + stepBtn('write', 4, 'write') : ''}<button class="add" type="button" data-act="ccclear" data-id="${esc(id)}">clear</button><a class="add" href="#/partner/${esc(pid)}">✕ close</a></div>
+    ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. set up the connector in <a href="#/settings">settings</a>.</p>'}
+    <div class="listening" hidden>● listening</div>`;
+  const wait = kind => d.job && d.job.kind === kind ? waitingCard({ ...d, taleId: id }, kind) : '';
+
+  if (step === 'idea') {
+    const plots = store.all('plots').filter(x => x.status !== 'finished');
+    const chk = (k, label, text) => text ? `<label class="cc-use"><input type="checkbox" data-ccuse="${k}" data-id="${esc(id)}"${use[k] ? ' checked' : ''}><span><span class="lbl">${label}</span><span class="cc-txt">${esc(text)}</span></span></label>` : '';
+    const about = [p.about, (p.aboutFacts || []).map(f => f.k + ': ' + f.v).join(' · ')].filter(Boolean).join('\n');
+    return top + `<div class="desk-grid">
+      <article class="pane desk-scroll"><div class="lbl">from ${esc(p.name)}'s page</div><h2 class="t desk-h">what we've got.</h2>
+        <p class="muted">ticked parts go to claude with your idea.</p>
+        ${chk('notes', "things we've discussed", p.notes) + chk('prefs', 'their preferences', p.prefs) + chk('about', 'about them', about) || '<p class="empty">nothing on their page yet.</p>'}
+        <div class="lbl" style="margin-top:18px">plot</div>
+        <div class="tabs" style="flex-wrap:wrap">${plots.map(x => `<button class="tab${d.plotId === x.id ? ' on' : ''}" type="button" data-act="ccplot" data-id="${esc(id)}" data-plot="${esc(x.id)}">${esc(x.name)}</button>`).join('')}<button class="tab${d.plotId === 'new' ? ' on' : ''}" type="button" data-act="ccplot" data-id="${esc(id)}" data-plot="new">+ a new plot</button></div>
+        ${d.plotId === 'new' ? live('plotNew', d.plotNew, 'the plot in a few lines', 3) : ''}
+      </article>
+      <aside class="pane desk-stick"><div class="lbl">face claim</div>
+        <div class="cc-fc">${d.fcImg ? pic(d.fcImg, 'cc-fcimg', 'face claim') : '<span class="cc-fcimg empty">no photo</span>'}
+          <div style="flex:1"><input class="desk-live" data-cc="fcName" data-id="${esc(id)}" value="${esc(d.fcName || '')}" placeholder="actor or model's name" aria-label="Face claim name">
+          <label class="add" style="display:inline-block;margin-top:8px">${d.fcImg ? 'change photo' : '+ photo'}<input type="file" accept="image/*" data-ccphoto data-id="${esc(id)}" hidden></label></div></div>
+        <h2 class="t desk-h" style="margin-top:16px">your idea.</h2>
+        ${live('idea', d.idea, 'who they are, what you already know, what you want…', 8)}
+        ${wait('charq')}
+        <button class="btn solid wide" type="button" data-act="ccask" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ ask claude</button>
+        <button class="add" type="button" data-act="ccsheet" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">skip the questions, draft the basics</button>
+      </aside></div>`;
+  }
+
+  if (step === 'questions') {
+    return top + `<div class="desk-grid write"><div>
+      <h2 class="t desk-h">claude's questions.</h2><p class="muted">answer what you like; empty ones are skipped.${d.qNote ? ' ' + esc(d.qNote) : ''}</p>
+      ${(d.questions || []).map((q, i) => `<div class="cc-q"><div class="cc-qt">${i + 1}. ${esc(q)}</div>${live('answers.' + i, (d.answers || [])[i], '', 3)}</div>`).join('')}
+      ${wait('chars')}
+      <div class="head desk-acts"><button class="btn solid" type="button" data-act="ccsheet" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ send answers, draft the basics</button></div>
+    </div><aside class="pane desk-stick"><div class="lbl">your idea</div><p class="cc-txt">${esc(d.idea || '')}</p>${d.fcName ? `<div class="lbl" style="margin-top:12px">face claim</div><p>${esc(d.fcName)}</p>` : ''}</aside></div>`;
+  }
+
+  const ticks = d.ticks || {}, comments = d.comments || {}, b = d.basics || {};
+  const tickBtn = k => `<button class="cc-tick${ticks[k] ? ' on' : ''}" type="button" data-act="cctick" data-id="${esc(id)}" data-k="${k}" aria-pressed="${ticks[k] ? 'true' : 'false'}">${ticks[k] ? '✓ approved' : '✓'}</button>`;
+  const comment = k => `<details class="cc-com"${comments[k] ? ' open' : ''}><summary class="lbl">comment</summary>${live('comments.' + k, comments[k], 'what to change', 2)}</details>`;
+  const anyComments = Object.values(comments).some(v => String(v || '').trim());
+
+  if (step === 'basics') {
+    const names = d.names || [];
+    const nameCard = `<div class="cc-card${ticks.name ? ' ok' : ''}"><div class="head"><span class="lbl">name</span><span class="grow"></span>${tickBtn('name')}</div>
+      <div class="cc-names">${names.map(n => `<button class="tab${d.name === n.name ? ' on' : ''}" type="button" data-act="ccname" data-id="${esc(id)}" data-name="${esc(n.name)}" title="${esc(n.why || '')}">${esc(n.name)}</button>`).join('')}</div>
+      ${names.some(n => n.why) ? `<ul class="cc-why">${names.map(n => n.why ? `<li><b>${esc(n.name)}</b>: ${esc(n.why)}</li>` : '').join('')}</ul>` : ''}
+      <input class="desk-live" data-cc="name" data-id="${esc(id)}" value="${esc(d.name || '')}" placeholder="pick one above or type your own" aria-label="Name">${comment('name')}</div>`;
+    const cards = CC_BASICS.filter(([k]) => b[k] != null && b[k] !== '').map(([k, label]) => `<div class="cc-card${ticks[k] ? ' ok' : ''}"><div class="head"><span class="lbl">${esc(label)}</span><span class="grow"></span>${tickBtn(k)}</div>
+      <textarea class="desk-live" data-cc="basics.${k}" data-id="${esc(id)}" rows="${Math.min(8, Math.max(2, String(b[k]).split('\n').length + 1))}" aria-label="${esc(label)}">${esc(b[k])}</textarea>${comment(k)}</div>`).join('');
+    return top + `<h2 class="t desk-h">the basics.</h2><p class="muted">tick what's right, edit anything yourself, or leave a comment for claude.${d.sheetNote ? ' ' + esc(d.sheetNote) : ''}</p>
+      <div class="cc-grid">${nameCard}${cards}</div>
+      ${wait('chars')}
+      <div class="head desk-acts"><button class="btn" type="button" data-act="ccredo" data-id="${esc(id)}"${d.job || !anyComments ? ' disabled' : ''}>✦ send my comments back</button><span class="grow"></span><button class="btn solid" type="button" data-act="ccstep" data-id="${esc(id)}" data-step="write">next: write personality &amp; biography ›</button></div>`;
+  }
+
+  // write: her own personality and biography, claude's outline beside it
+  const sec = d.writing || 'personality', key = sec === 'personality' ? 'personality' : 'bio';
+  const outline = (d.outlines || {})[sec] || '';
+  return top + `<div class="desk-grid write"><div>
+      <div class="tabs">${['personality', 'biography'].map(x => `<button class="tab${sec === x ? ' on' : ''}" type="button" data-act="ccwrite" data-id="${esc(id)}" data-sec="${x}">${x}</button>`).join('')}<span class="grow"></span><span class="muted" id="ccwc">${words(d[key])} words</span></div>
+      <div class="dict draft-dict"><textarea class="desk-live desk-ed" data-cc="${key}" data-id="${esc(id)}" placeholder="write ${esc(d.name || 'their')} ${esc(sec)} here…">${esc(d[key] || '')}</textarea><button class="mic" type="button" data-act="dictate" data-target="[data-cc='${key}']" aria-pressed="false" aria-label="Dictate">🎙</button></div>
+      ${wait('chars')}
+      <div class="head desk-acts"><button class="btn" type="button" data-act="ccstep" data-id="${esc(id)}" data-step="basics">‹ the basics</button><span class="grow"></span><button class="btn solid" type="button" data-act="ccdone" data-id="${esc(id)}">✓ add ${esc(firstName({ name: d.name }) || 'them')} to my muses</button></div>
+    </div><aside class="pane desk-stick"><div class="head"><span class="lbl">claude's outline</span><span class="grow"></span>${tickBtn('outline-' + sec)}</div><h2 class="t desk-h">${esc(sec)}.</h2>
+      <div class="outline-scroll"><div class="bbody" style="margin-left:0">${outline ? miniMd(outline) : '<p class="empty">no outline for this part yet.</p>'}</div></div>
+      ${comment('outline-' + sec)}
+      <button class="btn" type="button" data-act="ccredo" data-id="${esc(id)}"${d.job || !anyComments ? ' disabled' : ''} style="margin-top:8px">✦ send my comments back</button></aside></div>`;
+}
+async function ccAction(act, a) {
+  const id = a.dataset.id, pid = id.slice(3), d = deskGet(id);
+  if (act === 'ccstep') { if (rec) rec.stop(); deskPatch(id, { step: a.dataset.step }); return render(); }
+  if (act === 'ccwrite') { deskPatch(id, { writing: a.dataset.sec }); return render(); }
+  if (act === 'ccplot') { deskPatch(id, { plotId: d.plotId === a.dataset.plot ? '' : a.dataset.plot }); return render(); }
+  if (act === 'ccname') { deskPatch(id, { name: a.dataset.name }); return render(); }
+  if (act === 'cctick') { const t = { ...(d.ticks || {}) }; t[a.dataset.k] = !t[a.dataset.k]; deskPatch(id, { ticks: t }); return render(); }
+  if (act === 'ccclear') {
+    if (!confirm('clear this character desk? everything on it is wiped.')) return;
+    if (d.job) await cancelJob(d.job.id);
+    deskSet(id, {}); toast('cleared'); return render();
+  }
+  if (act === 'ccask' || act === 'ccsheet' || act === 'ccredo') {
+    if (act === 'ccask' && !String(d.idea || '').trim()) { toast('write your idea first'); return; }
+    const job = ccBundle(pid, d, act === 'ccask' ? 'charq' : 'chars');
+    if (act === 'ccredo') {
+      job.feedback = Object.fromEntries(Object.entries(d.comments || {}).filter(([, v]) => String(v || '').trim()));
+      job.feedback_rules = 'Diana ticked the parts in "approved" and commented on others in "feedback". Redo only the commented parts and send everything else back unchanged.';
+      job.previous = { names: d.names, basics: d.basics, outlines: d.outlines };
+      job.approved = Object.keys(d.ticks || {}).filter(k => d.ticks[k]);
+    }
+    if (await queueJob(job, { ccId: id })) { deskPatch(id, { job: { id: job.id, kind: job.kind } }); render(); }
+    return;
+  }
+  if (act === 'ccdone') {
+    const name = String(d.name || '').trim();
+    if (!name) { toast('pick or type a name first'); deskPatch(id, { step: 'basics' }); return render(); }
+    const open = ['name', ...CC_BASICS.map(([k]) => k).filter(k => (d.basics || {})[k])].filter(k => !(d.ticks || {})[k]);
+    if (open.length && !confirm(`${open.length} part${open.length === 1 ? ' isn\'t' : 's aren\'t'} ticked yet (${open.join(', ')}). add ${name} anyway?`)) return;
+    const b = d.basics || {};
+    const stats = String(b.stats || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const i = l.indexOf(':'); return i > 0 ? { k: l.slice(0, i).trim(), v: l.slice(i + 1).trim() } : { k: l, v: '' }; });
+    if (d.fcName && !stats.some(r => /face ?claim/i.test(r.k))) stats.push({ k: 'face claim', v: d.fcName });
+    const m = { id: store.uid('muse'), name, title: b.title || '', subtitle: b.subtitle || '', summary: b.summary || '', portrait: d.fcImg || '', stats,
+      personality: d.personality || '', bio: d.bio || '', extras: b.appearance ? [{ title: 'appearance', text: b.appearance }] : [], createdAt: Date.now() };
+    PAIRS.flat().forEach(k => { if (b[k]) m[k] = b[k]; });
+    await store.save('muses', m);
+    for (const td of store.all('todos').filter(td => !td.done && td.link === 'partners:' + pid && /charact|oc\b|muse/i.test(td.name))) await store.save('todos', { ...structuredClone(td), done: true });
+    deskSet(id, {});
+    toast(name + ' is in your muses');
+    location.hash = href('muses', m.id);
+  }
+}
+
 // ---------- discord: a long reply split into messages that fit ----------
 // It breaks between paragraphs; a paragraph too long for one message breaks
 // between sentences, never in the middle of one.
