@@ -1032,6 +1032,13 @@ function vSettings() {
       <label><span class="lbl">key</span><input id="connkey" type="password" autocomplete="off" value="${esc(connector()?.key || '')}"></label></div>
       <div class="head" style="margin-top:10px"><button class="btn solid" type="button" data-act="connsave">save</button><button class="btn" type="button" data-act="conntest">test it</button></div>
       ${connector() ? `<p style="margin-top:14px" class="lbl">the link to add in claude (settings → connectors → add custom connector):</p><div class="head"><code class="keep" style="word-break:break-all">${esc(mcpLink(connector()))}</code><button class="add" type="button" data-act="copy" data-text="${esc(mcpLink(connector()))}">copy</button></div><p class="muted">this browser only: enter it once on each device you use the desk on.</p>` : ''}`)}
+    ${sec('voice dictation.', 'the mic on the writing desk.', `
+      <p class="just" style="max-width:720px">with a key here, the mic records you and sends it to whisper, the same kind of transcription your ember app uses. without one it falls back to the browser's own voice typing. the key stays on this device.</p>
+      <div class="two" style="max-width:720px"><label><span class="lbl">service</span><select id="vprov"><option value="groq"${(voiceCfg()?.provider || 'groq') === 'groq' ? ' selected' : ''}>groq (free tier)</option><option value="openrouter"${voiceCfg()?.provider === 'openrouter' ? ' selected' : ''}>openrouter</option></select></label>
+      <label><span class="lbl">api key</span><input id="vkey" type="password" autocomplete="off" value="${esc(voiceCfg()?.key || '')}"></label>
+      <label><span class="lbl">model (empty = whisper large v3 turbo)</span><input id="vmodel" value="${esc(voiceCfg()?.model || '')}"></label>
+      <label><span class="lbl">language (en, pt, or empty to detect)</span><input id="vlang" value="${esc(voiceCfg()?.lang ?? 'en')}"></label></div>
+      <div class="head" style="margin-top:10px"><button class="btn solid" type="button" data-act="voicesave">save</button><button class="btn" type="button" data-act="voiceclear">remove the key</button></div>`)}
     ${sec('reply reminders.', 'a nudge on your phone.', `
       <p class="just" style="max-width:720px">ghostlight can send you a notification when replies are due or overdue. it works once ghostlight is installed on your android phone: open it in chrome, tap the ⋮ menu and choose "install app" (or "add to home screen"), then open it from the new icon and switch reminders on here. chrome decides when to check, about once a day, so it is a nudge rather than an alarm at an exact time.</p>
       <div class="head"><button class="btn solid" type="button" data-act="reminders">${ls.get('gl.remind') === '1' ? 'turn reminders off' : 'turn reminders on'}</button><button class="btn" type="button" data-act="testremind">send a test</button><span class="muted" id="remindstate"></span></div>`)}
@@ -1172,6 +1179,8 @@ document.addEventListener('click', async e => {
   const act = a.dataset.act;
   if (['canonyes', 'canonno', 'canonall', 'canonnone', 'canondel'].includes(act)) { await canonAction(act, a); return; }
   if (act === 'connsave' || act === 'conntest') { await connAction(act); return; }
+  if (act === 'voicesave') { const v = { provider: $('#vprov').value, key: $('#vkey').value.trim(), model: $('#vmodel').value.trim(), lang: $('#vlang').value.trim() }; if (!v.key) { toast('paste a key first'); return; } ls.set('gl.voice', JSON.stringify(v)); toast('saved. the mic uses whisper now'); return; }
+  if (act === 'voiceclear') { ls.set('gl.voice', ''); toast('removed. the mic uses the browser again'); render(); return; }
   if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
@@ -1753,7 +1762,8 @@ function vDesk(id) {
 
   return top + `<div class="desk-grid write">
     <div><div class="head"><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button><span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
-      <textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
+      <div class="dict draft-dict"><textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
+      <button class="mic" type="button" data-act="dictate" data-target="[data-desk=draft]" aria-pressed="false" aria-label="Dictate into the reply">🎙</button></div>
       ${waitingCard(d, 'check')}
       <details class="desk-ask"${d.ask ? ' open' : ''}><summary class="lbl">✦ ask claude something with the check</summary><textarea class="desk-live" data-desk="ask" data-id="${esc(id)}" rows="3" aria-label="Question for Claude" placeholder="e.g. i'm not sure about the paragraph that starts 'there was a strange lightness'. how could it be better?">${esc(d.ask || '')}</textarea></details>
       <div class="head desk-acts"><button class="btn" type="button" data-act="deskcheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ check for errors &amp; inconsistencies</button><span class="grow"></span>
@@ -1781,11 +1791,60 @@ document.addEventListener('change', async e => {
 
 // dictation into the plan (the browser's own speech-to-text)
 let rec = null;
+// ---------- voice: whisper through groq or openrouter, or the browser's own ----------
+const voiceCfg = () => { try { const v = JSON.parse(ls.get('gl.voice')); return v && v.key ? v : null; } catch { return null; } };
+const VOICE_DEF = { groq: 'whisper-large-v3-turbo', openrouter: 'openai/whisper-large-v3-turbo' };
+let recorder = null;
+function micTarget(btn) { return $(btn.dataset.target || '[data-desk=plan]'); }
+function addText(ta, text) {
+  text = String(text || '').trim(); if (!text) return;
+  ta.value = (ta.value ? ta.value.replace(/\s+$/, '') + ' ' : '') + text;
+  ta.dispatchEvent(new Event('input', { bubbles: true }));
+}
+async function transcribe(blob, v) {
+  const lang = (v.lang || 'en').trim();
+  if (v.provider === 'openrouter') {
+    const b64 = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(String(fr.result).split(',')[1]); fr.readAsDataURL(blob); });
+    const res = await fetch('https://openrouter.ai/api/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + v.key, 'Content-Type': 'application/json', 'X-Title': 'Ghostlight' },
+      body: JSON.stringify({ model: v.model || VOICE_DEF.openrouter, input_audio: { data: b64, format: (blob.type.split('/')[1] || 'webm').split(';')[0] }, ...(lang ? { language: lang } : {}) }) });
+    if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
+    return (await res.json()).text;
+  }
+  const fd = new FormData();
+  fd.append('file', blob, 'voice.' + ((blob.type.split('/')[1] || 'webm').split(';')[0]));
+  fd.append('model', v.model || VOICE_DEF.groq);
+  if (lang) fd.append('language', lang);
+  fd.append('response_format', 'json');
+  const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', { method: 'POST', headers: { Authorization: 'Bearer ' + v.key }, body: fd });
+  if (!res.ok) throw new Error(res.status + ' ' + (await res.text()).slice(0, 160));
+  return (await res.json()).text;
+}
+async function toggleWhisper(btn, v) {
+  const state = on => { document.querySelectorAll(`.mic[data-target="${btn.dataset.target || ''}"], .mic:not([data-target])`).forEach(b => { if ((b.dataset.target || '') === (btn.dataset.target || '')) { b.classList.toggle('on', on === 'rec'); b.classList.toggle('busy', on === 'busy'); b.setAttribute('aria-pressed', String(on === 'rec')); } }); const l = $('.listening'); if (l) { l.hidden = !on; l.textContent = on === 'busy' ? '● writing it down…' : '● listening'; } };
+  if (recorder) { recorder.stop(); return; }
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { toast('the browser blocked the microphone'); return; }
+  const chunks = [], mr = new MediaRecorder(stream);
+  recorder = mr; state('rec');
+  mr.ondataavailable = e => e.data.size && chunks.push(e.data);
+  mr.onstop = async () => {
+    stream.getTracks().forEach(t => t.stop()); recorder = null; state('busy');
+    try {
+      const text = await transcribe(new Blob(chunks, { type: mr.mimeType || 'audio/webm' }), v);
+      const ta = micTarget(btn); if (ta) addText(ta, text);
+    } catch (err) { toast('transcription failed: ' + err.message); }
+    state(false);
+  };
+  mr.start();
+}
+
 function toggleDictation(btn) {
+  const v = voiceCfg();
+  if (v && window.MediaRecorder) return toggleWhisper(btn, v);
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR) { toast('dictation needs chrome or edge'); return; }
   if (rec) { rec.stop(); return; }
-  const ta = $('[data-desk=plan]');
+  const ta = micTarget(btn);
   if (!ta) return;
   let base = ta.value;
   rec = new SR();
@@ -1797,10 +1856,10 @@ function toggleDictation(btn) {
     for (let i = ev.resultIndex; i < ev.results.length; i++) { const r = ev.results[i]; if (r.isFinal) fin += r[0].transcript; else live += r[0].transcript; }
     if (fin) base = (base ? base.replace(/\s+$/, '') + ' ' : '') + fin.trim();
     ta.value = base + (live ? ' ' + live.trim() : '');
-    deskPatch(ta.dataset.id, { plan: base });
+    ta.dispatchEvent(new Event('input', { bubbles: true }));
   };
   rec.onerror = ev => { if (ev.error === 'not-allowed') toast('the browser blocked the microphone'); };
-  rec.onend = () => { rec = null; on(false); ta.value = base; deskPatch(ta.dataset.id, { plan: base }); };
+  rec.onend = () => { rec = null; on(false); ta.value = base; ta.dispatchEvent(new Event('input', { bubbles: true })); };
   try { rec.start(); on(true); } catch { rec = null; }
 }
 

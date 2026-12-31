@@ -470,3 +470,4 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .ed.discord select { background: #151313; color: var(--ink); border: 1px solid var(--red); margin-left: 6px; }
 .av.todo { border-radius: 8px; border-style: dashed; cursor: pointer; font: inherit; font-size: 10.5px; }
 @media (max-width: 640px) { .av.todo { font-size: 8px; } }
+.mic.busy { opacity: .6; animation: pulse 1s infinite; } @keyframes pulse { 50% { opacity: .3; } } .draft-dict { align-items: flex-start; } .draft-dict .desk-ed { flex: 1; }
