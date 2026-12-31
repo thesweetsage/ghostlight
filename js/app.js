@@ -1925,6 +1925,15 @@ async function deskAction(act, a) {
     deskSet(id, {}); toast('desk cleared'); return render();
   }
   if (act === 'deskcancel') { const d = deskGet(id); if (d.job) await cancelJob(d.job.id); deskPatch(id, { job: null }); return render(); }
+  if (act === 'fixtoggle') {
+    const d = deskGet(id), f = d.fixes?.[Number(a.dataset.i)];
+    if (!f) return;
+    f.off = !a.checked; deskSet(id, d);
+    a.closest('li').classList.toggle('off', f.off);
+    const el = $('#fixview'); if (el && d.animated) el.innerHTML = fixHtml(d.before, d.fixes);
+    const cp = $('.desk-acts [data-act=copy]'); if (cp) cp.dataset.text = applyFixes(d.before, d.fixes);
+    return;
+  }
   const t = store.get('tales', id), x = t && deskCtx(t);
   if (!t) return;
   if (act === 'deskoutline') {
@@ -1945,15 +1954,6 @@ async function deskAction(act, a) {
     if (!x.muse) return;
     const job = { id: store.uid('job'), kind: 'voice', character: x.muse.name, profile: [x.muse.personality, x.muse.bio, ...(x.muse.stats || []).map(s => `${s.k}: ${s.v}`)].filter(Boolean).join('\n\n').slice(0, 6000), current_card: x.muse.voice || {} };
     if (await queueJob(job, { taleId: id, museId: x.muse.id })) toast(`queued. in claude, say "${ASK}"`);
-  }
-  if (act === 'fixtoggle') {
-    const d = deskGet(id), f = d.fixes?.[Number(a.dataset.i)];
-    if (!f) return;
-    f.off = !a.checked; deskSet(id, d);
-    a.closest('li').classList.toggle('off', f.off);
-    const el = $('#fixview'); if (el && d.animated) el.innerHTML = fixHtml(d.before, d.fixes);
-    const cp = $('.desk-acts [data-act=copy]'); if (cp) cp.dataset.text = applyFixes(d.before, d.fixes);
-    return;
   }
   if (act === 'deskrecheck') {
     const d = deskGet(id), fb = (d.feedback || '').trim();
@@ -2119,12 +2119,22 @@ function vCreate(pid) {
   // write: her own personality and biography, claude's outline beside it
   const sec = d.writing || 'personality', key = sec === 'personality' ? 'personality' : 'bio';
   const outline = (d.outlines || {})[sec] || '';
-  return top + `<div class="desk-grid write"><div>
-      <div class="tabs">${['personality', 'biography'].map(x => `<button class="tab${sec === x ? ' on' : ''}" type="button" data-act="ccwrite" data-id="${esc(id)}" data-sec="${x}">${x}</button>`).join('')}<span class="grow"></span><span class="muted" id="ccwc">${words(d[key])} words</span></div>
+  const reviewing = d.fixes && d.fixSection === key;
+  if (reviewing && !d.animated) { d.animated = true; deskPatch(id, { animated: true }); }
+  const left = reviewing ? `<div class="tabs"><span class="chip">claude's changes to ${esc(sec)}</span></div>
+      <div class="fixview" id="fixview">${fixHtml(d.before, d.fixes)}</div>
+      ${d.fixes.length ? `<p class="muted" style="margin:8px 0">untick any change you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => `<li class="done${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this change"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in your text" : ''}</span></li>`).join('')}</ol>` : '<p>claude made no changes.</p>'}
+      ${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}
+      <details class="desk-ask"${d.editFeedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary>${live('editFeedback', d.editFeedback, 'e.g. keep my first paragraph as it was, but make the second one less dramatic', 3)}<button class="btn" type="button" data-act="ccedit" data-id="${esc(id)}" data-again="1"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
+      ${wait('check')}
+      <div class="head desk-acts"><button class="btn solid" type="button" data-act="cckeep" data-id="${esc(id)}">keep the ticked changes</button><button class="btn" type="button" data-act="ccundo" data-id="${esc(id)}">undo all</button><span class="grow"></span><button class="btn solid" type="button" data-act="ccdone" data-id="${esc(id)}">✓ add ${esc(firstName({ name: d.name }) || 'them')} to my muses</button></div>`
+    : `<div class="tabs">${['personality', 'biography'].map(x => `<button class="tab${sec === x ? ' on' : ''}" type="button" data-act="ccwrite" data-id="${esc(id)}" data-sec="${x}">${x}</button>`).join('')}<span class="grow"></span><span class="muted" id="ccwc">${words(d[key])} words</span></div>
       <div class="dict draft-dict"><textarea class="desk-live desk-ed" data-cc="${key}" data-id="${esc(id)}" placeholder="write ${esc(d.name || 'their')} ${esc(sec)} here…">${esc(d[key] || '')}</textarea><button class="mic" type="button" data-act="dictate" data-target="[data-cc='${key}']" aria-pressed="false" aria-label="Dictate">🎙</button></div>
-      ${wait('chars')}
-      <div class="head desk-acts"><button class="btn" type="button" data-act="ccstep" data-id="${esc(id)}" data-step="basics">‹ the basics</button><span class="grow"></span><button class="btn solid" type="button" data-act="ccdone" data-id="${esc(id)}">✓ add ${esc(firstName({ name: d.name }) || 'them')} to my muses</button></div>
-    </div><aside class="pane desk-stick"><div class="head"><span class="lbl">claude's outline</span><span class="grow"></span>${tickBtn('outline-' + sec)}</div><h2 class="t desk-h">${esc(sec)}.</h2>
+      <details class="desk-ask"${d.editAsk ? ' open' : ''}><summary class="lbl">✦ ask claude to work on this ${esc(sec)}</summary>${live('editAsk', d.editAsk, 'e.g. tidy it up and fix the flow, rewrite the second paragraph, add a section about her family', 3)}<button class="btn" type="button" data-act="ccedit" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">send to claude</button></details>
+      ${wait('check')}${wait('chars')}
+      <div class="head desk-acts"><button class="btn" type="button" data-act="ccstep" data-id="${esc(id)}" data-step="basics">‹ the basics</button><span class="grow"></span><button class="btn solid" type="button" data-act="ccdone" data-id="${esc(id)}">✓ add ${esc(firstName({ name: d.name }) || 'them')} to my muses</button></div>`;
+  return top + `<div class="desk-grid write"><div>${left}</div>
+    <aside class="pane desk-stick"><div class="head"><span class="lbl">claude's outline</span><span class="grow"></span>${tickBtn('outline-' + sec)}</div><h2 class="t desk-h">${esc(sec)}.</h2>
       <div class="outline-scroll"><div class="bbody" style="margin-left:0">${outline ? miniMd(outline) : '<p class="empty">no outline for this part yet.</p>'}</div></div>
       ${comment('outline-' + sec)}
       <button class="btn" type="button" data-act="ccredo" data-id="${esc(id)}"${d.job || !anyComments ? ' disabled' : ''} style="margin-top:8px">✦ send my comments back</button></aside></div>`;
@@ -2152,6 +2162,26 @@ async function ccAction(act, a) {
     }
     if (await queueJob(job, { ccId: id })) { deskPatch(id, { job: { id: job.id, kind: job.kind } }); render(); }
     return;
+  }
+  if (act === 'ccedit') {
+    const again = !!a.dataset.again, sec = d.writing || 'personality', key = sec === 'personality' ? 'personality' : 'bio';
+    const text = again ? d.before : String(d[key] || '');
+    const ask = String((again ? d.editFeedback : d.editAsk) || '').trim();
+    if (!text.trim()) { toast('write something first'); return; }
+    if (!ask) { toast('say what claude should do'); return; }
+    const job = { ...ccBundle(pid, d, 'check'), section: sec, draft: text, ask: again ? String(d.editAsk || '') : ask,
+      character_sheet_edit: true,
+      read_first: `This is the ${sec} section of a character sheet Diana wrote herself, not a roleplay reply. Do what she asks in "ask" and nothing else. Return every change as find/replace pairs ("find" copied exactly from her text; to add a new section, replace the last sentence of the paragraph before it with that sentence plus the new text). Keep her voice, her facts and everything she didn't ask you to touch. Use "notes" to explain bigger choices or offer alternatives she can pick from. Use the sheet details in this job for consistency.`,
+      ...(again ? { feedback: ask, feedback_rules: 'Diana read your last changes (previous_fixes; the ones she unticked have off: true) and wrote feedback. Redo the changes to the same text following it.', previous_fixes: (d.fixes || []).map(f => ({ find: f.find, replace: f.replace, kind: f.kind, why: f.why, off: !!f.off })) } : {}) };
+    job.sheet_so_far = { name: d.name || '', basics: d.basics || {}, personality: d.personality || '', biography: d.bio || '' };
+    if (await queueJob(job, { taleId: id, draft: text })) { deskPatch(id, { job: { id: job.id, kind: 'check' }, fixSection: key, ...(again ? {} : { before: text }) }); render(); }
+    return;
+  }
+  if (act === 'cckeep' || act === 'ccundo') {
+    const key = d.fixSection || 'personality';
+    const out = act === 'cckeep' ? applyFixes(d.before, d.fixes || []) : d.before;
+    deskPatch(id, { [key]: out, fixes: null, fixNotes: [], fixNote: '', before: '', editFeedback: '', ...(act === 'cckeep' ? { editAsk: '' } : {}), step: 'write' });
+    toast(act === 'cckeep' ? 'changes kept' : 'back to your own words'); return render();
   }
   if (act === 'ccdone') {
     const name = String(d.name || '').trim();
