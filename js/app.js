@@ -1565,6 +1565,10 @@ const READ_FIRST = "Work only from what is in this job: the whole thread (full_t
   + "(4) Dialogue: complete lines in quotes she could actually say, a full sentence or two, with 2-3 alternatives where it matters (\"I'll take it.\" or \"Good to know where I stand.\"), placed where they are spoken. "
   + "(5) Group the beats under **bold** labels in story order, use \"- \" bullets for each moment, end the last beat on an opening for her partner, and list 'things to keep straight' at the end. Be thorough: more detail is better than less. "
   + "If send_outline only takes 'beat' and 'phrases', put the whole beat in 'beat': its title on the first line, then the notes in simple markdown on the lines after, and leave 'phrases' empty.";
+const CHECK_RULES = "How to check her draft: go through it slowly, sentence by sentence, then do a second full pass only for repetition. "
+  + "Repetition is what she most wants caught: the same word or phrase used twice within a few sentences (e.g. two sentences in a row ending in \"before\"), the same construction repeated (\"as if she had... as if she had...\"), sentences that start the same way back to back, and the same detail said twice. For each one, give the smallest fix that removes the echo while keeping her meaning and voice, and say in \"why\" which words repeat. "
+  + "Also catch typos, missing or wrong words, tense slips (her posts are past tense), name and pronoun slips, comma splices, wrong prepositions, and anything that contradicts the thread, the character sheets or the canon. "
+  + "Check every paragraph, including the last ones; don't stop after the first few fixes.";
 function deskBundle(t, x) {
   const clip = (s, n) => String(s || '').slice(0, n);
   const v = x.muse?.voice || {};
@@ -1950,7 +1954,7 @@ async function deskAction(act, a) {
   if (act === 'deskcheck') {
     const d = deskGet(id);
     if (!(d.draft || '').trim()) { toast('write something first'); return; }
-    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.draft, ask: (d.ask || '').trim() };
+    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), check_rules: CHECK_RULES, their_post: x.theirs?.text || '', draft: d.draft, ask: (d.ask || '').trim() };
     if (await queueJob(job, { taleId: id, draft: d.draft })) { deskPatch(id, { job: { id: job.id, kind: 'check' } }); render(); }
   }
   if (act === 'deskvoice') {
@@ -1961,7 +1965,7 @@ async function deskAction(act, a) {
   if (act === 'deskrecheck') {
     const d = deskGet(id), fb = (d.feedback || '').trim();
     if (!fb) { toast('write what claude should change first'); return; }
-    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), their_post: x.theirs?.text || '', draft: d.before, ask: (d.ask || '').trim(), feedback: fb,
+    const job = { id: store.uid('job'), kind: 'check', ...deskBundle(t, x), check_rules: CHECK_RULES, their_post: x.theirs?.text || '', draft: d.before, ask: (d.ask || '').trim(), feedback: fb,
       feedback_rules: "Diana read your last check (previous_fixes; the ones she unticked have off: true) and wrote feedback. Redo the check of the same draft following her feedback exactly. Keep the fixes she left ticked unless the feedback changes them, drop the ones she unticked unless the feedback asks for them back.",
       previous_fixes: d.fixes.map(f => ({ find: f.find, replace: f.replace, kind: f.kind, why: f.why, off: !!f.off })) };
     if (await queueJob(job, { taleId: id, draft: d.before })) { deskPatch(id, { job: { id: job.id, kind: 'check' } }); render(); }
