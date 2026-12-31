@@ -1512,9 +1512,12 @@ function deskCtx(t) {
   // the desk works on the thread you opened it from, or the newest one
   const chs = chaptersOf(t.id), pick = deskGet(t.id).threadId, ch = chs.find(c => c.id === pick) || chs[chs.length - 1];
   const all = chs.flatMap((c, i) => (c.posts || []).map(p => ({ ...p, thread: ROMAN(i + 1) + '. ' + c.name, threadId: c.id })));
-  const theirs = [...all].reverse().find(p => p.who === 'them' && p.threadId === ch?.id) || [...all].reverse().find(p => p.who === 'them');
+  // a thread with no posts yet is a fresh start: no reply to answer, just an opener
+  const starter = !!ch && !(ch.posts || []).length;
+  const theirs = starter ? null : [...all].reverse().find(p => p.who === 'them' && p.threadId === ch?.id) || [...all].reverse().find(p => p.who === 'them');
+  const prevCh = ch ? chs[chs.indexOf(ch) - 1] : null;
   const r = store.get('relationships', t.relationshipId);
-  return { ch, chs, all, theirs, r, muse: r && store.get('muses', r.museId), them: r && store.get('characters', r.characterId), p: store.get('partners', t.partnerId) };
+  return { ch, chs, all, theirs, starter, prevCh, prevEnd: prevCh ? (prevCh.posts || []).slice(-2).map(p => ({ ...p, thread: ROMAN(chs.indexOf(prevCh) + 1) + '. ' + prevCh.name })) : [], r, muse: r && store.get('muses', r.museId), them: r && store.get('characters', r.characterId), p: store.get('partners', t.partnerId) };
 }
 const firstName = x => (x?.name || '').split(' ')[0];
 
@@ -1734,7 +1737,11 @@ function vDesk(id) {
   const them = firstName(x.them) || x.p?.name || 'their';
   const mine = firstName(x.muse) || 'my muse';
   const reply = x.theirs;
-  const replyHtml = reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
+  const starterHtml = `<div class="lbl">a fresh start · ${esc(x.ch ? ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name : '')}</div><h2 class="t desk-h">a new scene.</h2>
+    <p class="muted">this thread has no posts yet, so you're writing the opener.${x.ch?.description ? ' what you planned for it:' : ''}</p>${x.ch?.description ? `<div class="just">${paras(x.ch.description)}</div>` : ''}
+    ${x.prevEnd.length ? `<div class="lbl" style="margin-top:16px">where the last thread ended · ${esc(x.prevEnd[0].thread)}</div>${x.prevEnd.map(p => `<div class="lbl" style="margin-top:10px">${esc(p.who === 'me' ? mine : them)}</div><div class="desk-reply">${tr.toHtml(p.text)}</div>`).join('')}`
+      : `${t.description ? `<div class="lbl" style="margin-top:16px">the tale</div><div class="just">${paras(t.description)}</div>` : ''}${t.sofar ? `<div class="lbl" style="margin-top:12px">so far</div><div class="just">${paras(t.sofar)}</div>` : ''}`}`;
+  const replyHtml = x.starter ? starterHtml : reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
     : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
   const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
   const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
@@ -1745,8 +1752,8 @@ function vDesk(id) {
     return top + `<div class="desk-grid">
       <article class="pane desk-scroll">${replyHtml}</article>
       <aside class="pane desk-stick"><div class="lbl">${esc(mine)}</div><h2 class="t desk-h">what should happen.</h2>
-        <p class="muted">scroll ${esc(them)}'s reply and talk. tap the mic to start and stop.</p>
-        <div class="dict"><textarea class="desk-live" data-desk="plan" data-id="${esc(id)}" placeholder="what does ${esc(mine)} do, feel, say? where should it end?">${esc(d.plan || '')}</textarea>
+        <p class="muted">${x.starter ? 'where and when it opens, who is there, what you want set up for ' + esc(them) + ' to react to.' : 'scroll ' + esc(them) + '\'s reply and talk.'} tap the mic to start and stop.</p>
+        <div class="dict"><textarea class="desk-live" data-desk="plan" data-id="${esc(id)}" placeholder="${x.starter ? 'where does the scene open? what is ' + esc(mine) + ' doing? what should ' + esc(them) + ' walk into?' : 'what does ' + esc(mine) + ' do, feel, say? where should it end?'}">${esc(d.plan || '')}</textarea>
         <button class="mic" type="button" data-act="dictate" aria-pressed="false" aria-label="Dictate">🎙</button></div>
         <div class="listening" hidden>● listening</div>
         <label class="lbl" style="display:flex;gap:10px;align-items:center;margin-top:12px">length
@@ -1790,7 +1797,7 @@ function vDesk(id) {
   }
 
   return top + `<div class="desk-grid write">
-    <div><div class="head"><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button><span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
+    <div><div class="head">${x.starter ? `<span class="chip">the opener</span>` : `<button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button>`}<span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
       <div class="dict draft-dict"><textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
       <button class="mic" type="button" data-act="dictate" data-target="[data-desk=draft]" aria-pressed="false" aria-label="Dictate into the reply">🎙</button></div>
       ${waitingCard(d, 'check')}
@@ -1924,7 +1931,8 @@ async function deskAction(act, a) {
     if (rec) rec.stop();
     const d = deskGet(id);
     if (!(d.plan || '').trim()) { toast('say or type what should happen first'); return; }
-    const job = { id: store.uid('job'), kind: 'outline', ...deskBundle(t, x), their_post: x.theirs?.text || '', plan: d.plan, length: (d.length || LENGTHS[0]) + (x.theirs ? ` (theirs is ${paraCount(x.theirs.text)} paragraphs, ${words(x.theirs.text)} words)` : '') };
+    const job = { id: store.uid('job'), kind: 'outline', ...deskBundle(t, x), their_post: x.theirs?.text || '', plan: d.plan,
+      ...(x.starter ? { starter: true, starter_rules: "This is the opening post of a new thread: there is no reply from the partner to answer. Outline an opener from her plan: set the scene (where, when, the mood) through her character's eyes, show what her character is doing, thinking and feeling, and end on a clear hook her partner's character can walk into or react to. Use where the last thread ended (previous_thread_end) and the thread's own description for continuity. Never decide what the partner's character does, says or feels.", previous_thread_end: x.prevEnd.map(p => ({ who: p.who === 'me' ? (x.muse?.name || 'diana') : (x.them?.name || x.p?.name || 'partner'), text: p.text })), thread_plan: x.ch?.description || '' } : {}), length: (d.length || LENGTHS[0]) + (x.theirs ? ` (theirs is ${paraCount(x.theirs.text)} paragraphs, ${words(x.theirs.text)} words)` : '') };
     if (await queueJob(job, { taleId: id })) { deskPatch(id, { job: { id: job.id, kind: 'outline' } }); render(); }
   }
   if (act === 'deskcheck') {
