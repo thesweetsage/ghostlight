@@ -1201,7 +1201,7 @@ document.addEventListener('click', async e => {
   }
   if (act === 'voicesave') { const v = { provider: $('#vprov').value, key: $('#vkey').value.trim(), model: $('#vmodel').value.trim(), lang: $('#vlang').value.trim() }; if (!v.key) { toast('paste a key first'); return; } ls.set('gl.voice', JSON.stringify(v)); toast('saved. the mic uses whisper now'); return; }
   if (act === 'voiceclear') { ls.set('gl.voice', ''); toast('removed. the mic uses the browser again'); render(); return; }
-  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
+  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck', 'deskspicy'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
@@ -1504,7 +1504,7 @@ sync.onStatus((s, t) => {
 // and the desk picks the answer up here.
 // the desk lives in this browser and, a moment after you stop typing, in your
 // ghostlight data too (so it syncs with drive); whichever is newer wins
-const DESK_TEXT = ['plan', 'draft', 'ask', 'feedback', 'length', 'threadId'];
+const DESK_TEXT = ['plan', 'draft', 'ask', 'feedback', 'length', 'threadId', 'spicy'];
 const deskKeys = (id, d) => id.startsWith('cc-') ? Object.keys(d).filter(k => k !== 'job' && k !== 'at') : DESK_TEXT;
 const deskLocal = id => { try { return JSON.parse(ls.get('gl.desk.' + id)) || {}; } catch { return {}; } };
 const deskGet = id => { const l = deskLocal(id), r = store.state.desks?.[id]; return r && (r.at || 0) > (l.at || 0) ? { ...l, ...r } : l; };
@@ -1672,7 +1672,8 @@ async function runOpenRouter(job, meta) {
 }
 
 async function queueJob(job, meta) {
-  const spicy = jobTale(meta)?.spicy && ['outline', 'check', 'canon', 'summary'].includes(job.kind);
+  const tl = jobTale(meta);
+  const spicy = (tl?.spicy || (tl && deskGet(tl.id).spicy)) && ['outline', 'check', 'canon', 'summary'].includes(job.kind);
   if (spicy) {
     if (!orCfg()) { toast('this tale is spicy: add your openrouter key in settings first'); location.hash = '#/settings'; return false; }
     runOpenRouter(job, meta); return true;
@@ -1840,7 +1841,7 @@ function vDesk(id) {
   const replyHtml = x.starter ? starterHtml : reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
     : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
   const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
-  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span>${t.spicy ? `<span class="chip" title="outlines and checks go through ${esc((orCfg()?.model || 'openrouter').split('/').pop())}">🌶 ${esc((orCfg()?.model || 'openrouter').split('/').pop())}</span>` : ''}<span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
+  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span>${t.spicy ? `<span class="chip" title="the whole tale is spicy">🌶 ${esc((orCfg()?.model || 'openrouter').split('/').pop())}</span>` : `<button class="btn${d.spicy ? ' solid' : ''}" type="button" data-act="deskspicy" data-id="${esc(id)}" aria-pressed="${d.spicy ? 'true' : 'false'}" title="send this reply's outline and check to your openrouter model">🌶 ${d.spicy ? esc((orCfg()?.model || 'openrouter').split('/').pop()) : 'spicy reply'}</button>`}<span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
     ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. the desk works without it; to get outlines and checks, set up the connector in <a href="#/settings">settings</a>.</p>'}`;
 
   if (step === 'plan') {
@@ -2020,6 +2021,7 @@ async function deskAction(act, a) {
     setPending(pendingJobs().filter(j => !(j.taleId === id && (j.kind === 'outline' || j.kind === 'check'))));
     deskSet(id, {}); toast('desk cleared'); return render();
   }
+  if (act === 'deskspicy') { const d = deskGet(id); deskPatch(id, { spicy: !d.spicy }); toast(d.spicy ? 'this reply goes to claude' : 'this reply goes to your openrouter model' + (orCfg() ? '' : '. add your key in settings')); return render(); }
   if (act === 'deskcancel') { const d = deskGet(id); if (d.job) await cancelJob(d.job.id); deskPatch(id, { job: null }); return render(); }
   if (act === 'fixtoggle') {
     const d = deskGet(id), f = d.fixes?.[Number(a.dataset.i)];
