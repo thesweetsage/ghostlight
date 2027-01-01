@@ -1726,7 +1726,7 @@ async function takeResult(j, res) {
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
     const sp = splitAdditions(res);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: sp.note || '', feedback: '', fixNotes: sp.notes, addsParsed: true, addsV: 3, animated: false });
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: sp.note || '', feedback: '', fixNotes: sp.notes, addsParsed: true, addsV: 4, animated: false });
     toast(res.fixes?.length ? `${j.via ? j.via.split('/').pop() : 'claude'} found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1797,8 +1797,21 @@ function splitAdditions(res) {
     });
     return found ? keep.join('').replace(/#+\s*places that could use more\s*/i, '').trim() : src;
   };
-  notes.forEach(n => { n.body = pull(n.body); });
-  const note = pull(res.note);
+  const pullHeads = txt => {
+    const lines = String(txt || '').split('\n'), keep = []; let cur = null;
+    const head = l => l.match(/^\s*(?:#+\s*|\*\*\s*)?add (after|before):\s*(.+?)\s*(?:\*\*)?\s*$/i);
+    const isHead = l => /^\s*(#+\s|\*\*[^*]+\*\*\s*$)/.test(l);
+    for (const l of lines) {
+      const m = head(l);
+      if (m) { if (cur) adds.push(cur); cur = { after: m[2].replace(/\*+/g, '').trim().replace(/^["“'‘]+|["”'’]+$/g, ''), text: '', why: '', before: m[1].toLowerCase() === 'before' }; continue; }
+      if (cur && isHead(l)) { adds.push(cur); cur = null; }
+      if (cur) { if (l.trim()) cur.text = (cur.text ? cur.text + ' ' : '') + l.trim(); } else keep.push(l);
+    }
+    if (cur) adds.push(cur);
+    return keep.join('\n').trim();
+  };
+  notes.forEach(n => { n.body = pull(pullHeads(n.body)); });
+  const note = pull(pullHeads(res.note));
   return { adds: adds.filter(a => a.after && a.text), notes: notes.filter(n => (n.title || n.body) && String(n.body).replace(/[\s*#-]/g, '')), note };
 }
 function placeFixes(text, fixes, adds = []) {
@@ -1952,11 +1965,13 @@ function vDesk(id) {
     d.fixNote = sp.note; d.fixNotes = sp.notes; d.addsParsed = true;
     deskPatch(id, { fixes: d.fixes, fixNote: d.fixNote, fixNotes: d.fixNotes, addsParsed: true });
   }
-  if (step === 'check' && d.fixes && d.addsV !== 3) {
-    const olds = d.fixes.filter(f => f.kind === 'add');
+  if (step === 'check' && d.fixes && d.addsV !== 4) {
+    const sp = splitAdditions({ note: d.fixNote, notes: d.fixNotes || [] });
+    d.fixNote = sp.note; d.fixNotes = sp.notes;
+    const olds = [...d.fixes.filter(f => f.kind === 'add'), ...sp.adds.filter(a => !d.fixes.some(f => f.kind === 'add' && f.text === a.text)).map(a => ({ ...a, off: true }))];
     const fresh = placeFixes(d.before, [], olds.map(f => ({ after: f.after, text: f.text, why: f.why, before: f.before }))).map((f, i) => ({ ...f, off: olds[i] ? olds[i].off : true }));
     d.fixes = [...d.fixes.filter(f => f.kind !== 'add'), ...fresh].sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
-    d.addsV = 3; deskPatch(id, { fixes: d.fixes, addsV: 3 });
+    d.addsV = 4; deskPatch(id, { fixes: d.fixes, fixNote: d.fixNote, fixNotes: d.fixNotes, addsV: 4 });
   }
   if (step === 'check' && d.fixes) {
     const after = applyFixes(d.before, d.fixes);
