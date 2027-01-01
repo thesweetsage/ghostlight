@@ -54,6 +54,7 @@ const TOOLS = [
       properties: {
         job_id: { type: 'string' },
         fixes: { type: 'array', items: { type: 'object', required: ['find', 'replace', 'kind', 'why'], additionalProperties: false, properties: { find: { type: 'string' }, replace: { type: 'string' }, kind: { type: 'string', enum: ['typo', 'tense', 'name', 'consistency', 'canon', 'grammar', 'other'] }, why: { type: 'string' } } } },
+        additions: { type: 'array', description: 'sentences she could add at thin spots', items: { type: 'object', required: ['after', 'text'], additionalProperties: false, properties: { after: { type: 'string', description: 'last 5-10 words of the sentence it follows, copied exactly from her draft' }, text: { type: 'string' }, why: { type: 'string' } } } },
         notes: { type: 'array', items: { type: 'object', required: ['title', 'body'], additionalProperties: false, properties: { title: { type: 'string', description: 'e.g. "Your question", "Continuity", "Places that could use more", "Closing dialogue options"' }, body: { type: 'string', description: 'simple markdown: **bold**, "- " bullets, "1. " numbers, short paragraphs' } } } },
         note: { type: 'string' }
       }

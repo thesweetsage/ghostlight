@@ -1201,7 +1201,7 @@ document.addEventListener('click', async e => {
   }
   if (act === 'voicesave') { const v = { provider: $('#vprov').value, key: $('#vkey').value.trim(), model: $('#vmodel').value.trim(), lang: $('#vlang').value.trim() }; if (!v.key) { toast('paste a key first'); return; } ls.set('gl.voice', JSON.stringify(v)); toast('saved. the mic uses whisper now'); return; }
   if (act === 'voiceclear') { ls.set('gl.voice', ''); toast('removed. the mic uses the browser again'); render(); return; }
-  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck', 'deskspicy'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
+  if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck', 'deskspicy', 'desknotesclear'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
   if (act === 'reminders') { await toggleReminders(); return; }
   if (act === 'testremind') { await testReminder(); return; }
   const kind = a.dataset.kind;
@@ -1587,7 +1587,8 @@ const CHECK_RULES = "How to check her draft: go through it slowly, sentence by s
   + "Repetition is what she most wants caught: the same word or phrase used twice within a few sentences (e.g. two sentences in a row ending in \"before\"), the same construction repeated (\"as if she had... as if she had...\"), sentences that start the same way back to back, and the same detail said twice. For each one, give the smallest fix that removes the echo while keeping her meaning and voice, and say in \"why\" which words repeat. "
   + "Also catch typos, missing or wrong words, tense slips (her posts are past tense), name and pronoun slips, comma splices, wrong prepositions, and anything that contradicts the thread, the character sheets or the canon. "
   + "Check every paragraph, including the last ones; don't stop after the first few fixes. "
-  + "Then, always, add a note titled \"Places that could use more\": go through the draft and point out every spot that feels thin, at least three if the draft is more than a few paragraphs. For each one, quote the start of the sentence it follows, say what is missing (her feelings and how they show in her body, her thoughts and why, the surroundings, his body language, a reaction, a line of dialogue), and write out what she could add there as concrete suggestions in past tense, third person, like her posts (\"After 'She leaned against the doorframe': her eyes ran over Isadora slowly, taking in the coat and the bag, and Isadora felt every crease in her clothes.\"), with dialogue as complete lines in quotes. These are suggestions in the notes only, never fixes in her draft.";
+  + "Then suggest additions for the thin spots: at least three if the draft is more than a few paragraphs. Send each one as its own note whose title is exactly 'Add after: ' followed by the last 5-10 words of the sentence it should follow, copied exactly from her draft, and whose body is only the one or two sentences she could add there, past tense, third person, in her voice (feelings and how they show, thoughts, surroundings, his body language, a reaction). "
+  + "Don't repeat the fixes in the notes. Other notes only for what the fixes can't say: continuity and canon, or the answer to her question";
 function deskBundle(t, x) {
   const clip = (s, n) => String(s || '').slice(0, n);
   const v = x.muse?.voice || {};
@@ -1627,7 +1628,7 @@ const OR_SYSTEM = `You are helping Diana, an adult writer, with her own collabor
 - Reply with one JSON object only, no other text.`;
 const OR_SHAPE = {
   outline: '{"intro": "optional one line", "beats": [{"title": "short title", "body": "markdown body for this beat"}], "checks": ["things to keep straight"]}',
-  check: '{"fixes": [{"find": "exact text from her draft", "replace": "the fix", "kind": "typo|tense|name|consistency|canon|grammar|other", "why": "plain words"}], "notes": [{"title": "e.g. Places that could use more", "body": "markdown"}], "note": "optional"}',
+  check: '{"fixes": [{"find": "exact text from her draft", "replace": "the fix", "kind": "typo|tense|name|consistency|canon|grammar|other", "why": "plain words"}], "additions": [{"after": "last 5-10 words of the sentence it follows, copied exactly", "text": "the one or two sentences she could add", "why": "optional"}], "notes": [{"title": "e.g. Continuity", "body": "markdown"}], "note": "optional"}',
   canon: '{"facts": [{"category": "people|places|objects|events|other", "fact": "one fact"}]}',
   summary: '{"description": "a short paragraph"}'
 };
@@ -1724,7 +1725,8 @@ async function takeResult(j, res) {
   }
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', feedback: '', fixNotes: (res.notes || []).map(n => ({ title: String(n.title || ''), body: String(n.body || '') })).filter(n => n.title || n.body), animated: false });
+    const sp = splitAdditions(res);
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: res.note || '', feedback: '', fixNotes: sp.notes, animated: false });
     toast(res.fixes?.length ? `${j.via ? j.via.split('/').pop() : 'claude'} found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1772,7 +1774,14 @@ async function takeResult(j, res) {
 }
 
 // match each fix to its spot in the draft, in reading order, without overlaps
-function placeFixes(text, fixes) {
+// claude's notes titled "Add after: …" (or res.additions) become optional additions
+function splitAdditions(res) {
+  const adds = [], notes = [];
+  (res.notes || []).forEach(n => { const m = String(n.title || '').match(/^\s*add after:\s*(.+)$/i); if (m) adds.push({ after: m[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, ''), text: String(n.body || '').trim() }); else notes.push({ title: String(n.title || ''), body: String(n.body || '') }); });
+  (res.additions || []).forEach(a => adds.push({ after: String(a.after || ''), text: String(a.text || '').trim(), why: String(a.why || '') }));
+  return { adds: adds.filter(a => a.after && a.text), notes: notes.filter(n => n.title || n.body) };
+}
+function placeFixes(text, fixes, adds = []) {
   const out = []; let used = [];
   fixes.forEach(f => {
     const find = String(f.find || ''); if (!find) return;
@@ -1781,7 +1790,13 @@ function placeFixes(text, fixes) {
     if (at >= 0) used.push([at, at + find.length]);
     out.push({ find, replace: String(f.replace ?? ''), kind: f.kind || 'other', why: String(f.why || ''), at });
   });
-  return out.sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at);
+  adds.forEach(a => {
+    let at = text.indexOf(a.after);
+    if (at < 0) at = text.toLowerCase().indexOf(a.after.toLowerCase());
+    if (at >= 0) { at += a.after.length; const inside = used.find(([x, y]) => at > x && at < y); if (inside) at = inside[1]; }
+    out.push({ find: '', replace: (/^[\s\n]/.test(a.text) ? '' : ' ') + a.text, kind: 'add', why: a.why || '', after: a.after, text: a.text, at, off: true });
+  });
+  return out.sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
 }
 function applyFixes(text, fixes) {
   let s = '', i = 0;
@@ -1793,12 +1808,20 @@ function fixHtml(text, fixes, upto = Infinity, typed = Infinity) {
   let s = '', i = 0, k = 0;
   fixes.filter(f => f.at >= 0).forEach(f => {
     s += esc(text.slice(i, f.at));
-    if (k < upto) s += f.off ? `<span class="fixoff" title="you turned this fix off">${esc(f.find)}</span>` : `<del>${esc(f.find)}</del><ins>${esc(f.replace)}</ins>`;
+    if (f.kind === 'add') s += f.off ? '' : `<ins class="addin">${esc(f.replace)}</ins>`;
+    else if (k < upto) s += f.off ? `<span class="fixoff" title="you turned this fix off">${esc(f.find)}</span>` : `<del>${esc(f.find)}</del><ins>${esc(f.replace)}</ins>`;
     else if (k === upto) s += `<del>${esc(f.find)}</del><ins>${esc(f.replace.slice(0, typed))}</ins><span class="caret"></span>`;
     else s += esc(f.find);
     i = f.at + f.find.length; k++;
   });
   return (s + esc(text.slice(i))).replace(/\n/g, '<br>');
+}
+// the box of things claude suggests adding: tick one and it appears in gold in the text
+function addsBox(d, id) {
+  const adds = (d.fixes || []).map((f, n) => ({ f, n })).filter(({ f }) => f.kind === 'add');
+  if (!adds.length) return '';
+  return `<div class="pane fixes adds"><div class="lbl">things you could add</div><p class="muted" style="margin:4px 0 8px">tick one and it goes into the text in gold, after the words shown. ticked ones are kept with your fixes; you can still edit them after.</p>
+    <ol class="fixlist">${adds.map(({ f, n }) => `<li class="${f.off ? 'off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Add this"><span class="lbl">add</span></label><span><span class="muted">after “…${esc(f.after.slice(-60))}”</span><br><span class="addtxt">${esc(f.text)}</span>${f.why ? `<br><span class="muted">${esc(f.why)}</span>` : ''}</span><span class="muted">${f.at < 0 ? "couldn't find where this goes" : ''}</span></li>`).join('')}</ol></div>`;
 }
 let fixAnim = null;
 function animateFixes(id) {
@@ -1885,7 +1908,9 @@ function vDesk(id) {
     return top + `<div class="desk-grid write">
       <div><div class="head"><span class="lbl">✦ ${d.animated ? 'claude\'s fixes' : 'fixing as you watch'}</span><span class="muted">red: taken out · green: put in</span><span class="grow"></span><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button></div>
         <div class="desk-ed fixview" id="fixview">${d.animated ? fixHtml(d.before, d.fixes) : esc(d.before).replace(/\n/g, '<br>')}</div>
-        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<p class="muted" style="margin:4px 0 8px">untick any fix you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => `<li class="${d.animated ? 'done' : ''}${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this fix"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>
+        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<p class="muted" style="margin:4px 0 8px">untick any fix you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => f.kind === 'add' ? '' : `<li class="${d.animated ? 'done' : ''}${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this fix"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}</div>
+        ${addsBox(d, id)}
+        ${(d.fixNotes || []).length ? `<div class="pane fixes">${d.fixNotes.map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>` : ''}
         <details class="desk-ask"${d.feedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary><textarea class="desk-live" data-desk="feedback" data-id="${esc(id)}" rows="3" aria-label="Feedback for Claude" placeholder="e.g. keep her side of the google translate in english, she doesn't speak french. the clerk can answer in french with the english in brackets.">${esc(d.feedback || '')}</textarea><button class="btn" type="button" data-act="deskrecheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
         ${waitingCard(d, 'check')}
         <div class="head desk-acts"><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="after">keep the ticked fixes</button><button class="btn" type="button" data-act="deskkeep" data-id="${esc(id)}" data-which="before">undo the fixes</button><span class="grow"></span>
@@ -1897,6 +1922,7 @@ function vDesk(id) {
     <div><div class="head">${x.starter ? `<span class="chip">the opener</span>` : `<button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button>`}<span class="muted">opens beside the page; your writing stays put</span><span class="grow"></span><span class="muted" id="wc">${words(d.draft)} words${reply ? ` · theirs: ${words(reply.text)}` : ''}</span></div>
       <div class="dict draft-dict"><textarea class="desk-live desk-ed" data-desk="draft" data-id="${esc(id)}" placeholder="write ${esc(mine)}'s reply here…">${esc(d.draft || '')}</textarea>
       <button class="mic" type="button" data-act="dictate" data-target="[data-desk=draft]" aria-pressed="false" aria-label="Dictate into the reply">🎙</button></div>
+      ${(d.lastNotes || []).length ? `<details class="desk-ask lastnotes" open><summary class="lbl">✦ from your last check (${d.lastNotes.length})</summary>${d.lastNotes.map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}<button class="add" type="button" data-act="desknotesclear" data-id="${esc(id)}" style="margin-top:8px">clear these</button></details>` : ''}
       ${waitingCard(d, 'check')}
       <details class="desk-ask"${d.ask ? ' open' : ''}><summary class="lbl">✦ ask claude something with the check</summary><textarea class="desk-live" data-desk="ask" data-id="${esc(id)}" rows="3" aria-label="Question for Claude" placeholder="e.g. i'm not sure about the paragraph that starts 'there was a strange lightness'. how could it be better?">${esc(d.ask || '')}</textarea></details>
       <div class="head desk-acts"><button class="btn" type="button" data-act="deskcheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''}>✦ check for errors &amp; inconsistencies</button><span class="grow"></span>
@@ -2021,6 +2047,7 @@ async function deskAction(act, a) {
     setPending(pendingJobs().filter(j => !(j.taleId === id && (j.kind === 'outline' || j.kind === 'check'))));
     deskSet(id, {}); toast('desk cleared'); return render();
   }
+  if (act === 'desknotesclear') { deskPatch(id, { lastNotes: [] }); return render(); }
   if (act === 'deskspicy') { const d = deskGet(id); deskPatch(id, { spicy: !d.spicy }); toast(d.spicy ? 'this reply goes to claude' : 'this reply goes to your openrouter model' + (orCfg() ? '' : '. add your key in settings')); return render(); }
   if (act === 'deskcancel') { const d = deskGet(id); if (d.job) await cancelJob(d.job.id); deskPatch(id, { job: null }); return render(); }
   if (act === 'fixtoggle') {
@@ -2064,7 +2091,8 @@ async function deskAction(act, a) {
   }
   if (act === 'deskkeep') {
     const d = deskGet(id);
-    deskPatch(id, { draft: a.dataset.which === 'after' ? applyFixes(d.before, d.fixes) : d.before, step: 'write', fixes: null, before: null });
+    const leftover = [...(d.fixes || []).filter(f => f.kind === 'add' && (f.off || a.dataset.which !== 'after')).map(f => ({ title: 'could add after “…' + f.after.slice(-50) + '”', body: f.text })), ...(d.fixNotes || [])];
+    deskPatch(id, { draft: a.dataset.which === 'after' ? applyFixes(d.before, d.fixes) : d.before, step: 'write', fixes: null, before: null, lastNotes: leftover });
     toast(a.dataset.which === 'after' ? 'fixes kept' : 'back to your version');
     return render();
   }
@@ -2221,7 +2249,7 @@ function vCreate(pid) {
   if (reviewing && !d.animated) { d.animated = true; deskPatch(id, { animated: true }); }
   const left = reviewing ? `<div class="tabs"><span class="chip">claude's changes to ${esc(sec)}</span></div>
       <div class="fixview" id="fixview">${fixHtml(d.before, d.fixes)}</div>
-      ${d.fixes.length ? `<p class="muted" style="margin:8px 0">untick any change you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => `<li class="done${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this change"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in your text" : ''}</span></li>`).join('')}</ol>` : '<p>claude made no changes.</p>'}
+      ${d.fixes.length ? `<p class="muted" style="margin:8px 0">untick any change you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => f.kind === 'add' ? '' : `<li class="done${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this change"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in your text" : ''}</span></li>`).join('')}</ol>` : '<p>claude made no changes.</p>'}
       ${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}${(d.fixNotes || []).map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}
       <details class="desk-ask"${d.editFeedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary>${live('editFeedback', d.editFeedback, 'e.g. keep my first paragraph as it was, but make the second one less dramatic', 3)}<button class="btn" type="button" data-act="ccedit" data-id="${esc(id)}" data-again="1"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
       ${wait('check')}

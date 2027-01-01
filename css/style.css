@@ -492,3 +492,9 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .fixview { text-transform: none; }
 /* the reply box keeps its full size inside the mic wrapper */
 .dict.draft-dict textarea.desk-ed { min-height: max(56vh, 420px); font: 17px/1.8 Carlito, Calibri, sans-serif; padding: 22px 26px; margin-top: 10px; }
+.fixview ins.addin { color: #e7c56a; background: rgba(231,197,106,.12); text-decoration: none; border-bottom: 1px dashed #e7c56a; }
+.adds .addtxt { color: #e7c56a; text-transform: none; }
+.adds { margin-top: 12px; }
+.lastnotes .fixnote:first-of-type { border-top: 0; }
+.adds .fixlist li.off > span:not(.muted) { opacity: 1; text-decoration: none; }
+.pane.fixes > .fixnote:first-child { border-top: 0; margin-top: 0; padding-top: 0; }
