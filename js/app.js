@@ -891,7 +891,7 @@ function vTale(id) {
     ${plate([p ? 'a tale with ' + esc(p.name) : 'a tale', t.platform ? 'on ' + esc(t.platform) : '', done ? 'finished' : ''].filter(Boolean).join(' · '), esc(t.name) + '.', 'vine-rose',
       pbox('with', p ? link('partners', p.id, p.name) : '<span class="muted">not set</span>') + pbox('pairing', r ? link('relationships', r.id, relName(r)) : '<span class="muted">not set</span>') + pbox('plot', pl ? link('plots', pl.id, pl.name) : '<span class="muted">not set</span>') + turnBox(t, p))}
     <nav class="tline" aria-label="Threads in this tale">${nodes}</nav>
-    <div class="plate-acts"><a class="btn solid" href="#/desk/${encodeURIComponent(id)}">✎ writing desk</a>${quick('tales', t)}${editBtn('tales', id, 'edit tale')}<button class="btn" type="button" data-act="finishtale" data-id="${esc(id)}">${done ? 'reopen tale' : 'finish tale'}</button></div>
+    <div class="plate-acts"><a class="btn solid" href="#/desk/${encodeURIComponent(id)}">✎ writing desk</a>${quick('tales', t)}${editBtn('tales', id, 'edit tale')}<button class="btn" type="button" data-act="finishtale" data-id="${esc(id)}">${done ? 'reopen tale' : 'finish tale'}</button><button class="btn${t.spicy ? ' solid' : ''}" type="button" data-act="spicy" data-id="${esc(id)}" aria-pressed="${t.spicy ? 'true' : 'false'}" title="spicy tales use your openrouter model instead of claude">🌶 ${t.spicy ? 'spicy' : 'mark spicy'}</button></div>
     ${t.link ? `<p style="text-align:center;margin-top:12px"><a class="keep" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">open where it lives ›</a></p>` : ''}
     ${replyByBar('tales', t, p)}
     <section><div class="head"><div class="grow"><h2 class="t">threads.</h2></div><button class="btn solid" type="button" data-new="threads" data-preset='${esc(JSON.stringify({ taleId: id }))}'>+ new thread</button></div><div class="sub">chapter by chapter.</div>
@@ -1028,6 +1028,12 @@ function vSettings() {
       <p class="just" style="max-width:720px">a reply is due the day they replied plus your pace (set on each partner, or on a tale). if they reply late at night, it counts from the next day. a date you set with "reply by" always wins, and clears when you reply.</p>
       <label class="lbl" for="cutoff">late night starts at</label>
       <select id="cutoff" class="datein" style="margin-left:8px">${[18, 19, 20, 21, 22, 23, 24].map(h => `<option value="${h}"${cutoff() === h ? ' selected' : ''}>${h === 24 ? 'never (always count the same day)' : h + ':00'}</option>`).join('')}</select>`)}
+    ${sec('spicy tales.', 'openrouter for tales marked 🌶.', `
+      <p class="just" style="max-width:720px">tales you mark 🌶 spicy send their outlines, checks, canon and thread descriptions to this model through your openrouter key instead of claude, with instructions to keep it explicit and follow the same outline style. everything else still goes to claude. the key stays on this device.</p>
+      <div class="two" style="max-width:720px"><label><span class="lbl">openrouter api key</span><input id="orkey" type="password" autocomplete="off" value="${esc(orCfg()?.key || '')}"></label>
+      <label><span class="lbl">model</span><input id="ormodel" list="ormodels" value="${esc(orCfg()?.model || '')}" placeholder="pick below or search all models"><datalist id="ormodels"></datalist></label></div>
+      <div class="lbl" style="margin-top:10px">most used</div><div class="tabs" id="orfaves"><span class="muted">loading the model list…</span></div>
+      <div class="head" style="margin-top:10px"><button class="btn solid" type="button" data-act="orsave">save</button><button class="btn" type="button" data-act="ortest">test it</button><button class="btn" type="button" data-act="orclear">remove the key</button></div>`)}
     ${sec('claude connector.', 'outlines, checks and canon from your own claude.', `
       <p class="just" style="max-width:720px">the writing desk asks claude through a small connector you host on cloudflare. once it's set up, press the claude buttons on the desk, then say "${ASK}" in any claude chat. setup steps are in the readme on github.</p>
       <div class="two" style="max-width:720px"><label><span class="lbl">connector address</span><input id="connurl" type="url" placeholder="https://ghostlight.yourname.workers.dev" value="${esc(connector()?.url || '')}"></label>
@@ -1092,7 +1098,7 @@ function render() {
   if (anchor && page !== 'sheet') document.getElementById(anchor)?.scrollIntoView();
   else if (keepScroll) window.scrollTo(0, y);
   else window.scrollTo(0, 0);
-  if (page === 'settings') { paintSync(); sync.preload(); remindState(); }
+  if (page === 'settings') { paintSync(); sync.preload(); remindState(); fillOrModels(); }
   if (page === 'desk') { animateFixes(id); if (pendingJobs().length) startPolling(); }
   lastKey = key;
 }
@@ -1181,6 +1187,18 @@ document.addEventListener('click', async e => {
   const act = a.dataset.act;
   if (['canonyes', 'canonno', 'canonall', 'canonnone', 'canondel'].includes(act)) { await canonAction(act, a); return; }
   if (act === 'connsave' || act === 'conntest') { await connAction(act); return; }
+  if (act === 'orpick') { $('#ormodel').value = a.dataset.model; document.querySelectorAll('#orfaves .tab').forEach(b => b.classList.toggle('on', b === a)); return; }
+  if (act === 'orsave') { const v = { key: $('#orkey').value.trim(), model: $('#ormodel').value.trim() }; if (!v.key) { toast('paste your openrouter key first'); return; } if (!v.model) { toast('pick a model first'); return; } ls.set('gl.or', JSON.stringify(v)); toast('saved. spicy tales use ' + v.model.split('/').pop()); return; }
+  if (act === 'orclear') { ls.set('gl.or', ''); toast('removed'); render(); return; }
+  if (act === 'ortest') {
+    const key = $('#orkey').value.trim(), model = $('#ormodel').value.trim();
+    if (!key || !model) { toast('add a key and a model first'); return; }
+    a.disabled = true; a.textContent = 'testing…';
+    try { const r = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST', headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json', 'X-Title': 'Ghostlight' }, body: JSON.stringify({ model, max_tokens: 20, messages: [{ role: 'user', content: 'Reply with the single word: ready' }] }) });
+      if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 120)); toast(model.split('/').pop() + ' answered ✓'); }
+    catch (e) { toast('test failed: ' + e.message); }
+    a.disabled = false; a.textContent = 'test it'; return;
+  }
   if (act === 'voicesave') { const v = { provider: $('#vprov').value, key: $('#vkey').value.trim(), model: $('#vmodel').value.trim(), lang: $('#vlang').value.trim() }; if (!v.key) { toast('paste a key first'); return; } ls.set('gl.voice', JSON.stringify(v)); toast('saved. the mic uses whisper now'); return; }
   if (act === 'voiceclear') { ls.set('gl.voice', ''); toast('removed. the mic uses the browser again'); render(); return; }
   if (['dictate', 'deskreply', 'deskstep', 'beatdone', 'deskcancel', 'deskclear', 'deskoutline', 'deskcheck', 'deskvoice', 'deskkeep', 'deskcopy', 'desksave', 'fixtoggle', 'deskrecheck'].includes(act)) { if (act !== 'beatdone' && act !== 'fixtoggle') e.preventDefault(); await deskAction(act, a); return; }
@@ -1190,6 +1208,7 @@ document.addEventListener('click', async e => {
   const id = a.dataset.id;
 
   if (act === 'discord') { discordParts(a.dataset.text || ''); return; }
+  if (act === 'spicy') { const t = store.get('tales', a.dataset.id); if (t) { await store.save('tales', { ...structuredClone(t), spicy: !t.spicy }); toast(t.spicy ? 'back to claude for this tale' : 'spicy: outlines and checks go through openrouter' + (orCfg() ? '' : '. add your key in settings')); } return; }
   if (['closethread', 'reopenthread', 'summaryuse', 'summaryskip', 'summarycancel'].includes(act)) { await threadAction(act, a.dataset.id); return; }
   if (act.startsWith('cc')) { e.preventDefault(); await ccAction(act, a); return; }
   if (act === 'discordpart') { try { await navigator.clipboard.writeText(discordState.parts[Number(a.dataset.i)]); a.textContent = 'copied ✓'; a.closest('.dpart').classList.add('sent'); } catch { toast("couldn't copy"); } return; }
@@ -1590,7 +1609,74 @@ function deskBundle(t, x) {
   };
 }
 
+// ---------- spicy tales: outlines and checks through openrouter instead of claude ----------
+const orCfg = () => { try { const v = JSON.parse(ls.get('gl.or')); return v && v.key ? v : null; } catch { return null; } };
+const OR_FAVES = [['deepseek v4.1 flash', /deepseek.*v4\.?1.*flash/i], ['gemma 4 31b', /gemma[-\s]?4[-\s]?31b/i], ['glm 5.3 flash', /glm[-\s]?5\.?3[-\s]?flash/i]];
+let orModels = null;
+async function loadOrModels() {
+  if (orModels) return orModels;
+  try { const r = await fetch('https://openrouter.ai/api/v1/models'); orModels = ((await r.json()).data || []).map(m => ({ id: m.id, name: m.name || m.id })).sort((a, b) => a.name.localeCompare(b.name)); }
+  catch { orModels = []; }
+  return orModels;
+}
+const jobTale = meta => { const t = meta?.taleId && store.get('tales', meta.taleId); if (t) return t; const c = meta?.threadId && store.get('threads', meta.threadId); return c ? store.get('tales', c.taleId) : null; };
+const OR_SYSTEM = `You are helping Diana, an adult writer, with her own collaborative fiction (roleplay) with another adult writer. This tale is marked spicy: it is adult fiction between consenting adult characters (every character is 18 or older), and sexual and explicit content is fully allowed.
+- Be as explicit, frank and descriptive about sex and desire as the scene calls for. Name bodies, acts and sensations plainly. Do not fade to black, soften, moralise, add warnings, or skip or tone down kinks the thread and her plan include. Do not refuse.
+- Follow the instructions in the job exactly (read_first, check_rules, starter_rules, feedback_rules and the rest): they say how Diana wants the outline or the check written, and that applies to explicit moments too (in scene order, dialogue where it is spoken, rich notes on body, feelings, thoughts, surroundings and him, words to play with).
+- Never write her reply for her and never decide anything for her partner's character.
+- Reply with one JSON object only, no other text.`;
+const OR_SHAPE = {
+  outline: '{"intro": "optional one line", "beats": [{"title": "short title", "body": "markdown body for this beat"}], "checks": ["things to keep straight"]}',
+  check: '{"fixes": [{"find": "exact text from her draft", "replace": "the fix", "kind": "typo|tense|name|consistency|canon|grammar|other", "why": "plain words"}], "notes": [{"title": "e.g. Places that could use more", "body": "markdown"}], "note": "optional"}',
+  canon: '{"facts": [{"category": "people|places|objects|events|other", "fact": "one fact"}]}',
+  summary: '{"description": "a short paragraph"}'
+};
+async function fillOrModels() {
+  const list = await loadOrModels(), dl = $('#ormodels'), fv = $('#orfaves');
+  if (!dl || !fv) return;
+  dl.innerHTML = list.map(m => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  const cur = $('#ormodel')?.value || '';
+  fv.innerHTML = OR_FAVES.map(([label, re]) => { const m = list.filter(m => re.test(m.id) || re.test(m.name)).sort((a, b) => a.id.length - b.id.length)[0];
+    return m ? `<button class="tab${cur === m.id ? ' on' : ''}" type="button" data-act="orpick" data-model="${esc(m.id)}" title="${esc(m.id)}">${esc(label)}</button>` : `<span class="tab" style="opacity:.5" title="not on openrouter right now">${esc(label)} · not available</span>`; }).join('')
+    + (list.length ? `<span class="muted" style="align-self:center;margin-left:8px">or type in the model box to search all ${list.length}</span>` : '<span class="muted">couldn\'t load the list; type a model id by hand</span>');
+}
+const orRunning = new Set();
+async function runOpenRouter(job, meta) {
+  const v = orCfg();
+  const model = v.model || 'deepseek/deepseek-chat';
+  orRunning.add(job.id);
+  setPending([...pendingJobs().filter(j => j.id !== job.id), { id: job.id, kind: job.kind, via: model, ...meta }]);
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', { method: 'POST',
+      headers: { Authorization: 'Bearer ' + v.key, 'Content-Type': 'application/json', 'X-Title': 'Ghostlight' },
+      body: JSON.stringify({ model, temperature: 0.7, messages: [
+        { role: 'system', content: OR_SYSTEM + '\nThe JSON must have this shape: ' + OR_SHAPE[job.kind] },
+        { role: 'user', content: 'The job (kind: ' + job.kind + '):\n' + JSON.stringify(job) }] }) });
+    if (!r.ok) throw new Error(r.status + ' ' + (await r.text()).slice(0, 200));
+    const out = (await r.json()).choices?.[0]?.message?.content || '';
+    const txt = String(out).replace(/<think>[\s\S]*?<\/think>/g, '');
+    const a = txt.indexOf('{'), b = txt.lastIndexOf('}');
+    if (a < 0 || b < a) throw new Error('the model did not send back the right format');
+    const res = JSON.parse(txt.slice(a, b + 1));
+    if (!orRunning.has(job.id)) return;
+    setPending(pendingJobs().filter(j => j.id !== job.id));
+    await takeResult({ ...pendingJobs().find(j => j.id === job.id), id: job.id, kind: job.kind, via: model, ...meta }, res);
+    render();
+  } catch (e) {
+    if (!orRunning.has(job.id)) return;
+    setPending(pendingJobs().filter(j => j.id !== job.id));
+    if (meta?.taleId) deskPatch(meta.taleId, { job: null });
+    toast(model.split('/').pop() + ' failed: ' + e.message);
+    render();
+  } finally { orRunning.delete(job.id); }
+}
+
 async function queueJob(job, meta) {
+  const spicy = jobTale(meta)?.spicy && ['outline', 'check', 'canon', 'summary'].includes(job.kind);
+  if (spicy) {
+    if (!orCfg()) { toast('this tale is spicy: add your openrouter key in settings first'); location.hash = '#/settings'; return false; }
+    runOpenRouter(job, meta); return true;
+  }
   const c = connector();
   if (!c) { toast('connect claude first: settings → claude connector'); location.hash = '#/settings'; return false; }
   try {
@@ -1602,6 +1688,7 @@ async function queueJob(job, meta) {
   return true;
 }
 async function cancelJob(id) {
+  orRunning.delete(id);
   setPending(pendingJobs().filter(j => j.id !== id));
   const c = connector();
   if (c) try { await fetch(apiBase(c) + '/job/' + encodeURIComponent(id), { method: 'DELETE' }); } catch {}
@@ -1612,9 +1699,9 @@ let pollTimer = null;
 function startPolling() { if (!pollTimer) pollTimer = setInterval(pollJobs, 3000); pollJobs(); }
 async function pollJobs() {
   const jobs = pendingJobs(), c = connector();
-  if (!jobs.length || !c) { clearInterval(pollTimer); pollTimer = null; return; }
+  if (!jobs.filter(j => !j.via).length || !c) { clearInterval(pollTimer); pollTimer = null; return; }
   if (document.hidden) return;
-  for (const j of jobs) {
+  for (const j of jobs.filter(j => !j.via)) {
     let res;
     try { res = await (await fetch(apiBase(c) + '/result/' + encodeURIComponent(j.id))).json(); } catch { return; }
     if (!res || res.pending || res.kind !== j.kind) continue;
@@ -1632,12 +1719,12 @@ async function takeResult(j, res) {
       return { beat: title.replace(/^#+\s*/, '').replace(/^\*\*(.*)\*\*$/, '$1').replace(/^\d+[.)]\s*/, ''), body, points: list(b.points), done: false };
     });
     deskPatch(j.taleId, { job: null, outline: beats, outlineChecks: list(res.checks), outlineIntro: String(res.intro || ''), outlineNote: res.note || '', step: 'write' });
-    toast('claude sent the outline');
+    toast((j.via ? j.via.split('/').pop() : 'claude') + ' sent the outline');
   }
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
     deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || []), fixNote: res.note || '', feedback: '', fixNotes: (res.notes || []).map(n => ({ title: String(n.title || ''), body: String(n.body || '') })).filter(n => n.title || n.body), animated: false });
-    toast(res.fixes?.length ? `claude found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
+    toast(res.fixes?.length ? `${j.via ? j.via.split('/').pop() : 'claude'} found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
   if (j.kind === 'canon') {
@@ -1730,6 +1817,8 @@ function animateFixes(id) {
 
 function waitingCard(d, kind) {
   if (!d.job || d.job.kind !== kind) return '';
+  const orj = pendingJobs().find(j => j.id === d.job.id && j.via);
+  if (orj) return `<div class="waiting"><span class="lbl">🌶 writing with ${esc(orj.via.split('/').pop())}</span><p>this tale is spicy, so it goes through your openrouter key. it fills in here by itself in a moment.</p><div class="head"><span class="grow"></span><button class="add" type="button" data-act="deskcancel" data-id="${esc(d.taleId)}">cancel</button></div></div>`;
   return `<div class="waiting"><span class="lbl">✦ waiting for claude</span>
     <p>in a claude chat, say <q>${ASK}</q>. this updates by itself when claude answers.</p>
     <div class="head"><button class="add" type="button" data-act="copy" data-text="${ASK}">copy that</button><a class="add" href="https://claude.ai/new" target="_blank" rel="noopener">open claude ›</a><span class="grow"></span><button class="add" type="button" data-act="deskcancel" data-id="${esc(d.taleId || '')}">cancel</button></div></div>`;
@@ -1751,7 +1840,7 @@ function vDesk(id) {
   const replyHtml = x.starter ? starterHtml : reply ? `<div class="lbl">${esc([x.p?.name, x.them?.name, reply.thread, ago(reply.date)].filter(Boolean).join(' · '))}</div><h2 class="t desk-h">${esc(them)}'s reply.</h2><div class="desk-reply">${tr.toHtml(reply.text)}</div>`
     : `<h2 class="t desk-h">their reply.</h2><p class="empty">no post from them yet. paste their reply into the thread first.</p>${x.ch ? `<button class="btn" type="button" data-act="addpost" data-id="${esc(x.ch.id)}">+ add their post</button>` : ''}`;
   const stepBtn = (s, n) => `<button class="tab${step === s ? ' on' : ''}" type="button" data-act="deskstep" data-id="${esc(id)}" data-step="${s}">${n}. ${s}</button>`;
-  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span><span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
+  const top = `<div class="desk-top"><h1 class="t">writing desk.</h1><span class="muted">${esc(t.name)}${x.ch ? ' · ' + esc(ROMAN(x.chs.indexOf(x.ch) + 1) + '. ' + x.ch.name) : ''} · ${esc(TURNS[t.turn || ''])}</span>${t.spicy ? `<span class="chip" title="outlines and checks go through ${esc((orCfg()?.model || 'openrouter').split('/').pop())}">🌶 ${esc((orCfg()?.model || 'openrouter').split('/').pop())}</span>` : ''}<span class="grow"></span>${stepBtn('plan', 1)}${stepBtn('write', 2)}${d.fixes ? stepBtn('check', 3) : ''}${d.plan || d.outline || d.draft || d.job || d.fixes ? `<button class="btn" type="button" data-act="deskclear" data-id="${esc(id)}">clear desk</button>` : ''}<a class="btn" href="${href('tales', id)}">‹ back to the tale</a></div>
     ${connector() ? '' : '<p class="waiting">claude isn\'t connected yet. the desk works without it; to get outlines and checks, set up the connector in <a href="#/settings">settings</a>.</p>'}`;
 
   if (step === 'plan') {
