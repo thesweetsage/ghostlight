@@ -1587,7 +1587,7 @@ const CHECK_RULES = "How to check her draft: go through it slowly, sentence by s
   + "Repetition is what she most wants caught: the same word or phrase used twice within a few sentences (e.g. two sentences in a row ending in \"before\"), the same construction repeated (\"as if she had... as if she had...\"), sentences that start the same way back to back, and the same detail said twice. For each one, give the smallest fix that removes the echo while keeping her meaning and voice, and say in \"why\" which words repeat. "
   + "Also catch typos, missing or wrong words, tense slips (her posts are past tense), name and pronoun slips, comma splices, wrong prepositions, and anything that contradicts the thread, the character sheets or the canon. "
   + "Check every paragraph, including the last ones; don't stop after the first few fixes. "
-  + "Then suggest additions for the thin spots: at least three if the draft is more than a few paragraphs. Send each one as its own note whose title is exactly 'Add after: ' followed by the last 5-10 words of the sentence it should follow, copied exactly from her draft, and whose body is only the one or two sentences she could add there, past tense, third person, in her voice (feelings and how they show, thoughts, surroundings, his body language, a reaction). "
+  + "Then suggest additions for the thin spots: at least three if the draft is more than a few paragraphs. Send each one as its own note whose title is exactly 'Add after: ' followed by the last 5-10 words of the sentence it should follow, copied exactly from her draft (always the end of a sentence of narration, never words inside dialogue; if the addition belongs with a line of dialogue, anchor it to the end of that whole paragraph), and whose body is only the one or two sentences she could add there, past tense, third person, in her voice (feelings and how they show, thoughts, surroundings, his body language, a reaction). "
   + "Don't repeat the fixes in the notes. Other notes only for what the fixes can't say: continuity and canon, or the answer to her question";
 function deskBundle(t, x) {
   const clip = (s, n) => String(s || '').slice(0, n);
@@ -1726,7 +1726,7 @@ async function takeResult(j, res) {
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
     const sp = splitAdditions(res);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: sp.note || '', feedback: '', fixNotes: sp.notes, addsParsed: true, animated: false });
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: sp.note || '', feedback: '', fixNotes: sp.notes, addsParsed: true, addsV: 3, animated: false });
     toast(res.fixes?.length ? `${j.via ? j.via.split('/').pop() : 'claude'} found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1814,9 +1814,27 @@ function placeFixes(text, fixes, adds = []) {
     let at = text.indexOf(a.after);
     if (at < 0) at = text.toLowerCase().indexOf(a.after.toLowerCase());
     if (at >= 0) {
-      if (!a.before) { at += a.after.length; while (at < text.length && /[.!?…,;:"'”’*)\]]/.test(text[at])) at++; }
+      if (!a.before) {
+        at += a.after.length;
+        while (at < text.length && /[.!?…,;:"'”’*)\]]/.test(text[at])) at++;
+        // the words may end mid-sentence: carry on to the end of that sentence
+        if (!/[.!?…]["'”’*)\]]*$/.test(text.slice(Math.max(0, at - 4), at))) {
+          const m = /[.!?…]["'”’*)\]]*(?=\s|$)/.exec(text.slice(at));
+          const nl = text.indexOf('\n', at);
+          at = m && (nl < 0 || at + m.index < nl) ? at + m.index + m[0].length : (nl < 0 ? text.length : nl);
+        }
+      }
       else while (at > 0 && /["'“‘*(]/.test(text[at - 1])) at--;
     }
+    // never drop a sentence into the middle of dialogue: if the spot is inside quotes, it goes at the end of that paragraph
+    let toEnd = false;
+    if (at >= 0) {
+      const start = text.lastIndexOf('\n', at - 1) + 1, seg = text.slice(start, at);
+      const straight = (seg.match(/"/g) || []).length, open = (seg.match(/“/g) || []).length - (seg.match(/”/g) || []).length;
+      const afterQuote = /["”]\s*$/.test(seg) && (seg.match(/"/g) || []).length % 2 === 0 && /\S/.test(text.slice(at, text.indexOf('\n', at) < 0 ? text.length : text.indexOf('\n', at)));
+      if (straight % 2 === 1 || open > 0 || afterQuote) { const e = text.indexOf('\n', at); at = e < 0 ? text.length : e; while (at > start && /\s/.test(text[at - 1])) at--; toEnd = true; }
+    }
+    if (at >= 0 && toEnd) { out.push({ find: '', replace: ' ' + a.text, kind: 'add', why: a.why || '', after: a.after, before: !!a.before, moved: true, text: a.text, at, off: true }); return; }
     if (at >= 0) { const inside = used.find(([x, y]) => at > x && at < y); if (inside) at = a.before ? inside[0] : inside[1]; }
     out.push({ find: '', replace: a.before ? a.text + ' ' : (/^[\s\n]/.test(a.text) ? '' : ' ') + a.text, kind: 'add', why: a.why || '', after: a.after, before: !!a.before, text: a.text, at, off: true });
   });
@@ -1845,7 +1863,7 @@ function addsBox(d, id) {
   const adds = (d.fixes || []).map((f, n) => ({ f, n })).filter(({ f }) => f.kind === 'add');
   if (!adds.length) return '';
   return `<div class="pane fixes adds"><div class="lbl">things you could add</div><p class="muted" style="margin:4px 0 8px">tick one and it goes into the text in gold, after the words shown. ticked ones are kept with your fixes; you can still edit them after.</p>
-    <ol class="fixlist">${adds.map(({ f, n }) => `<li class="${f.off ? 'off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Add this"><span class="lbl">add</span></label><span><span class="muted">${f.before ? 'before' : 'after'} “${f.before ? '' : '…'}${esc(f.before ? f.after.slice(0, 60) : f.after.slice(-60))}${f.before ? '…' : ''}”</span><br><span class="addtxt">${esc(f.text)}</span>${f.why ? `<br><span class="muted">${esc(f.why)}</span>` : ''}</span><span class="muted">${f.at < 0 ? "couldn't find where this goes" : ''}</span></li>`).join('')}</ol></div>`;
+    <ol class="fixlist">${adds.map(({ f, n }) => `<li class="${f.off ? 'off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Add this"><span class="lbl">add</span></label><span><span class="muted">${f.moved ? 'at the end of the paragraph with ' : ''}${f.before ? 'before' : 'after'} “${f.before ? '' : '…'}${esc(f.before ? f.after.slice(0, 60) : f.after.slice(-60))}${f.before ? '…' : ''}”</span><br><span class="addtxt">${esc(f.text)}</span>${f.why ? `<br><span class="muted">${esc(f.why)}</span>` : ''}</span><span class="muted">${f.at < 0 ? "couldn't find where this goes" : ''}</span></li>`).join('')}</ol></div>`;
 }
 let fixAnim = null;
 function animateFixes(id) {
@@ -1933,6 +1951,12 @@ function vDesk(id) {
     d.fixes = [...d.fixes, ...extra].sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
     d.fixNote = sp.note; d.fixNotes = sp.notes; d.addsParsed = true;
     deskPatch(id, { fixes: d.fixes, fixNote: d.fixNote, fixNotes: d.fixNotes, addsParsed: true });
+  }
+  if (step === 'check' && d.fixes && d.addsV !== 3) {
+    const olds = d.fixes.filter(f => f.kind === 'add');
+    const fresh = placeFixes(d.before, [], olds.map(f => ({ after: f.after, text: f.text, why: f.why, before: f.before }))).map((f, i) => ({ ...f, off: olds[i] ? olds[i].off : true }));
+    d.fixes = [...d.fixes.filter(f => f.kind !== 'add'), ...fresh].sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
+    d.addsV = 3; deskPatch(id, { fixes: d.fixes, addsV: 3 });
   }
   if (step === 'check' && d.fixes) {
     const after = applyFixes(d.before, d.fixes);
