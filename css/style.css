@@ -490,3 +490,5 @@ a.pbox:hover { background: rgba(121, 22, 19, .18); }
 .cc-why { margin: 4px 0 8px; padding-left: 18px; font-size: 13px; text-transform: none; } .cc-why li { border: 0; padding: 1px 0; }
 @media (max-width: 900px) { .cc-grid { grid-template-columns: 1fr; } }
 .fixview { text-transform: none; }
+/* the reply box keeps its full size inside the mic wrapper */
+.dict.draft-dict textarea.desk-ed { min-height: max(56vh, 420px); font: 17px/1.8 Carlito, Calibri, sans-serif; padding: 22px 26px; margin-top: 10px; }
