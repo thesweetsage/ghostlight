@@ -1726,7 +1726,7 @@ async function takeResult(j, res) {
   if (j.kind === 'check') {
     const d = deskGet(j.taleId);
     const sp = splitAdditions(res);
-    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: res.note || '', feedback: '', fixNotes: sp.notes, animated: false });
+    deskPatch(j.taleId, { job: null, step: 'check', before: j.draft, fixes: placeFixes(j.draft, res.fixes || [], sp.adds), fixNote: sp.note || '', feedback: '', fixNotes: sp.notes, addsParsed: true, animated: false });
     toast(res.fixes?.length ? `${j.via ? j.via.split('/').pop() : 'claude'} found ${res.fixes.length} thing${res.fixes.length === 1 ? '' : 's'} to fix` : 'claude found nothing to fix');
     void d;
   }
@@ -1779,7 +1779,27 @@ function splitAdditions(res) {
   const adds = [], notes = [];
   (res.notes || []).forEach(n => { const m = String(n.title || '').match(/^\s*add after:\s*(.+)$/i); if (m) adds.push({ after: m[1].trim().replace(/^["'“”‘’]+|["'“”‘’]+$/g, ''), text: String(n.body || '').trim() }); else notes.push({ title: String(n.title || ''), body: String(n.body || '') }); });
   (res.additions || []).forEach(a => adds.push({ after: String(a.after || ''), text: String(a.text || '').trim(), why: String(a.why || '') }));
-  return { adds: adds.filter(a => a.after && a.text), notes: notes.filter(n => n.title || n.body) };
+  // suggestions written inside a note, like: **after "the words":** what it adds. "the sentence to add."
+  const pull = txt => {
+    const src = String(txt || ''); let found = 0;
+    const parts = src.split(/(?=(?:^|\s)-\s+\*\*|\n\s*[-*]\s+|#+\s)/);
+    const keep = parts.filter(part => {
+      const m = part.match(/^\s*[-*]?\s*\*{0,2}\s*(after|before)\s+["“]([^"”]{3,}?)["”]([^:\n]*?):\s*\*{0,2}\s*([\s\S]*)$/i);
+      if (!m) return true;
+      const body = m[4].trim(), q = body.search(/["“]/);
+      if (q < 0) return true;
+      const why = body.slice(0, q).trim().replace(/[.:]\s*$/, '');
+      let text = body.slice(q).trim();
+      if (/^["“][^"”]*["”]\.?$/.test(text)) text = text.replace(/^["“]|["”]\.?$/g, '');
+      else text = text.replace(/^["“]([^"”]*)["”]/, (x, inner) => /^[A-Za-z]/.test(inner) && /[.!?]$/.test(inner) && !/^(and|but|so|or)\b/i.test(inner) ? inner : x);
+      adds.push({ after: m[2].trim(), text, why, before: m[1].toLowerCase() === 'before' }); found++;
+      return false;
+    });
+    return found ? keep.join('').replace(/#+\s*places that could use more\s*/i, '').trim() : src;
+  };
+  notes.forEach(n => { n.body = pull(n.body); });
+  const note = pull(res.note);
+  return { adds: adds.filter(a => a.after && a.text), notes: notes.filter(n => (n.title || n.body) && String(n.body).replace(/[\s*#-]/g, '')), note };
 }
 function placeFixes(text, fixes, adds = []) {
   const out = []; let used = [];
@@ -1793,8 +1813,12 @@ function placeFixes(text, fixes, adds = []) {
   adds.forEach(a => {
     let at = text.indexOf(a.after);
     if (at < 0) at = text.toLowerCase().indexOf(a.after.toLowerCase());
-    if (at >= 0) { at += a.after.length; const inside = used.find(([x, y]) => at > x && at < y); if (inside) at = inside[1]; }
-    out.push({ find: '', replace: (/^[\s\n]/.test(a.text) ? '' : ' ') + a.text, kind: 'add', why: a.why || '', after: a.after, text: a.text, at, off: true });
+    if (at >= 0) {
+      if (!a.before) { at += a.after.length; while (at < text.length && /[.!?…,;:"'”’*)\]]/.test(text[at])) at++; }
+      else while (at > 0 && /["'“‘*(]/.test(text[at - 1])) at--;
+    }
+    if (at >= 0) { const inside = used.find(([x, y]) => at > x && at < y); if (inside) at = a.before ? inside[0] : inside[1]; }
+    out.push({ find: '', replace: a.before ? a.text + ' ' : (/^[\s\n]/.test(a.text) ? '' : ' ') + a.text, kind: 'add', why: a.why || '', after: a.after, before: !!a.before, text: a.text, at, off: true });
   });
   return out.sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
 }
@@ -1821,7 +1845,7 @@ function addsBox(d, id) {
   const adds = (d.fixes || []).map((f, n) => ({ f, n })).filter(({ f }) => f.kind === 'add');
   if (!adds.length) return '';
   return `<div class="pane fixes adds"><div class="lbl">things you could add</div><p class="muted" style="margin:4px 0 8px">tick one and it goes into the text in gold, after the words shown. ticked ones are kept with your fixes; you can still edit them after.</p>
-    <ol class="fixlist">${adds.map(({ f, n }) => `<li class="${f.off ? 'off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Add this"><span class="lbl">add</span></label><span><span class="muted">after “…${esc(f.after.slice(-60))}”</span><br><span class="addtxt">${esc(f.text)}</span>${f.why ? `<br><span class="muted">${esc(f.why)}</span>` : ''}</span><span class="muted">${f.at < 0 ? "couldn't find where this goes" : ''}</span></li>`).join('')}</ol></div>`;
+    <ol class="fixlist">${adds.map(({ f, n }) => `<li class="${f.off ? 'off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Add this"><span class="lbl">add</span></label><span><span class="muted">${f.before ? 'before' : 'after'} “${f.before ? '' : '…'}${esc(f.before ? f.after.slice(0, 60) : f.after.slice(-60))}${f.before ? '…' : ''}”</span><br><span class="addtxt">${esc(f.text)}</span>${f.why ? `<br><span class="muted">${esc(f.why)}</span>` : ''}</span><span class="muted">${f.at < 0 ? "couldn't find where this goes" : ''}</span></li>`).join('')}</ol></div>`;
 }
 let fixAnim = null;
 function animateFixes(id) {
@@ -1903,12 +1927,19 @@ function vDesk(id) {
     </details></aside>`;
   const drawer = `<div class="drawer" id="replydrawer" hidden><div class="head"><span class="grow"></span><button class="add" type="button" data-act="deskreply">close ✕</button></div>${replyHtml}</div>`;
 
+  if (step === 'check' && d.fixes && !d.addsParsed) {
+    const sp = splitAdditions({ note: d.fixNote, notes: d.fixNotes || [] });
+    const extra = placeFixes(d.before, [], sp.adds);
+    d.fixes = [...d.fixes, ...extra].sort((a, b) => (a.at < 0) - (b.at < 0) || a.at - b.at || (a.kind === 'add') - (b.kind === 'add'));
+    d.fixNote = sp.note; d.fixNotes = sp.notes; d.addsParsed = true;
+    deskPatch(id, { fixes: d.fixes, fixNote: d.fixNote, fixNotes: d.fixNotes, addsParsed: true });
+  }
   if (step === 'check' && d.fixes) {
     const after = applyFixes(d.before, d.fixes);
     return top + `<div class="desk-grid write">
       <div><div class="head"><span class="lbl">✦ ${d.animated ? 'claude\'s fixes' : 'fixing as you watch'}</span><span class="muted">red: taken out · green: put in</span><span class="grow"></span><button class="btn" type="button" data-act="deskreply">${esc(them)}'s reply ▸</button></div>
         <div class="desk-ed fixview" id="fixview">${d.animated ? fixHtml(d.before, d.fixes) : esc(d.before).replace(/\n/g, '<br>')}</div>
-        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<p class="muted" style="margin:4px 0 8px">untick any fix you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => f.kind === 'add' ? '' : `<li class="${d.animated ? 'done' : ''}${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this fix"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<p class="muted">${esc(d.fixNote)}</p>` : ''}</div>
+        <div class="pane fixes"><div class="lbl">what claude found</div>${d.fixes.length ? `<p class="muted" style="margin:4px 0 8px">untick any fix you don't want. only the ticked ones are kept.</p><ol class="fixlist">${d.fixes.map((f, n) => f.kind === 'add' ? '' : `<li class="${d.animated ? 'done' : ''}${f.off ? ' off' : ''}"><label class="fixtick"><input type="checkbox" data-act="fixtoggle" data-id="${esc(id)}" data-i="${n}"${f.off ? '' : ' checked'}${f.at < 0 ? ' disabled' : ''} aria-label="Keep this fix"><span class="lbl">${esc(f.kind)}</span></label><span>${esc(f.why)}</span><span class="muted">${f.at < 0 ? "couldn't find it in the draft" : ''}</span></li>`).join('')}</ol>` : '<p>nothing to fix. it reads clean.</p>'}${d.fixNote ? `<div class="bbody fixnote" style="margin-left:0">${miniMd(d.fixNote)}</div>` : ''}</div>
         ${addsBox(d, id)}
         ${(d.fixNotes || []).length ? `<div class="pane fixes">${d.fixNotes.map(n => `<div class="fixnote"><div class="lbl">${esc(n.title)}</div><div class="bbody">${miniMd(n.body)}</div></div>`).join('')}</div>` : ''}
         <details class="desk-ask"${d.feedback ? ' open' : ''}><summary class="lbl">✦ tell claude what to change and send it back</summary><textarea class="desk-live" data-desk="feedback" data-id="${esc(id)}" rows="3" aria-label="Feedback for Claude" placeholder="e.g. keep her side of the google translate in english, she doesn't speak french. the clerk can answer in french with the english in brackets.">${esc(d.feedback || '')}</textarea><button class="btn" type="button" data-act="deskrecheck" data-id="${esc(id)}"${d.job ? ' disabled' : ''} style="margin-top:8px">send back to claude</button></details>
